@@ -1,0 +1,124 @@
+{
+  "spec_version": "1.0",
+  "id": "title-entry",
+  "status": "draft",
+  "purpose": "初期タイトル画面に4つの案件カードとローカル環境限定のテストモード動線が必ず表示され、構文エラーや削除による欠落を防ぐ",
+  "source_doc": "README.md",
+  "types": {
+    "BootEnvironment": {
+      "kind": "enum",
+      "values": ["LOCAL_DEV", "PRODUCTION"]
+    },
+    "TitleScreenState": {
+      "kind": "enum",
+      "values": ["UNINITIALIZED", "READY_LOCAL", "READY_PROD", "BOOT_ERROR"]
+    },
+    "OrderId": {
+      "kind": "enum",
+      "values": [
+        "order-coffee",
+        "order-band",
+        "order-bakery",
+        "order-poster",
+        "order-street",
+        "order-dryfit",
+        "order-hoodie",
+        "order-workwear",
+        "order-puff"
+      ]
+    },
+    "BootTitleInput": {
+      "kind": "object",
+      "fields": {
+        "hostname": "string(1..255)",
+        "ordersCount": "integer(>=0)"
+      }
+    },
+    "BootTitleOutput": {
+      "kind": "object",
+      "fields": {
+        "state": "TitleScreenState",
+        "renderedOrderCount": "integer(>=0)",
+        "devEntryVisible": "boolean"
+      }
+    }
+  },
+  "errors": {
+    "SYNTAX_OR_BOOT_ERROR": {
+      "code": 500,
+      "condition": "public/js/app.js または public/js/scene.js に構文エラーまたは初期化時例外が発生した"
+    },
+    "MISSING_REQUIRED_DOM": {
+      "code": 500,
+      "condition": "#order-grid または #dev-entry-box または app.js が参照する DOM ID が public/index.html に存在しない"
+    },
+    "INVALID_ORDER_COUNT": {
+      "code": 500,
+      "condition": "ORDERS に必須の4案件（order-coffee, order-band, order-bakery, order-poster）が揃っていない"
+    }
+  },
+  "states": {
+    "initial": "UNINITIALIZED",
+    "all": ["UNINITIALIZED", "READY_LOCAL", "READY_PROD", "BOOT_ERROR"],
+    "transitions": [
+      {
+        "from": "UNINITIALIZED",
+        "event": "boot_local",
+        "guard": "hostname == 'localhost' || hostname == '127.0.0.1'",
+        "to": "READY_LOCAL",
+        "effects": ["renderedOrderCount = 4", "devEntryVisible = true"]
+      },
+      {
+        "from": "UNINITIALIZED",
+        "event": "boot_prod",
+        "guard": "hostname != 'localhost' && hostname != '127.0.0.1'",
+        "to": "READY_PROD",
+        "effects": ["renderedOrderCount = 4", "devEntryVisible = false"]
+      },
+      {
+        "from": "UNINITIALIZED",
+        "event": "boot_fail",
+        "to": "BOOT_ERROR",
+        "error": "SYNTAX_OR_BOOT_ERROR"
+      }
+    ]
+  },
+  "contracts": [
+    {
+      "name": "bootTitleScreen",
+      "input": "BootTitleInput",
+      "output": "BootTitleOutput",
+      "pre": [
+        "input.ordersCount == 4 else INVALID_ORDER_COUNT",
+        "exists(DOM, '#order-grid') && exists(DOM, '#dev-entry-box') else MISSING_REQUIRED_DOM"
+      ],
+      "post": [
+        "output.renderedOrderCount == 4",
+        "(input.hostname == 'localhost' || input.hostname == '127.0.0.1') ? output.devEntryVisible == true : output.devEntryVisible == false"
+      ],
+      "invariants": [
+        "renderedOrderCount == 4",
+        "production_dev_entry_hidden == true"
+      ],
+      "errors": ["SYNTAX_OR_BOOT_ERROR", "MISSING_REQUIRED_DOM", "INVALID_ORDER_COUNT"]
+    }
+  ],
+  "examples": [
+    {
+      "name": "localhost で起動すると4案件カードとテストモード動線が表示される",
+      "given": { "hostname": "localhost", "ordersCount": 4 },
+      "when": { "event": "boot_local" },
+      "expect": { "ok": true, "state": "READY_LOCAL", "renderedOrderCount": 4, "devEntryVisible": true }
+    },
+    {
+      "name": "本番ドメインで起動すると4案件カードのみ表示されテストモード動線は非表示になる",
+      "given": { "hostname": "asobe-silkscreen-sim.workers.dev", "ordersCount": 4 },
+      "when": { "event": "boot_prod" },
+      "expect": { "ok": true, "state": "READY_PROD", "renderedOrderCount": 4, "devEntryVisible": false }
+    }
+  ],
+  "out_of_scope": [
+    "3D WebGL レンダリング品質のピクセル単位検証"
+  ],
+  "open_questions": []
+}

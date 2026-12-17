@@ -14,11 +14,15 @@
       "enabled": true
     }
   },
+  "vars": {
+    "AUTH_MODE": "google",
+    "APP_ORIGIN": "https://asobe-silkscreen-sim.asobe.workers.dev"
+  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "silkscreen_sim_db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "9498475d-4e51-4f09-a97e-7d0d0a568153",
       "migrations_dir": "migrations"
     }
   ]

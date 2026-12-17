@@ -1,5 +1,5 @@
 /**
- * API client for Cloudflare Worker (/api/scores, /api/stats)
+ * API client for Cloudflare Worker (/api/auth/*, /api/me, /api/scores, /api/stats)
  * Falls back gracefully to localStorage if Worker DB is unavailable.
  */
 
@@ -25,19 +25,80 @@ function saveLocalScore(record) {
   }
 }
 
-export async function fetchLeaderboard(limit = 12) {
+export async function fetchAuthMe() {
+  if (typeof fetch !== "function") {
+    return { ok: false, authenticated: false, authMode: "google", mockAllowed: false, user: null };
+  }
   try {
-    const res = await fetch(`/api/scores?limit=${encodeURIComponent(limit)}`);
+    const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch {
+    return { ok: false, authenticated: false, authMode: "google", mockAllowed: false, user: null };
+  }
+}
+
+export async function devLogin(preset = "user_a") {
+  const res = await fetch("/api/auth/dev-login", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preset }),
+  });
+  const data = await res.json().catch(() => ({ ok: false }));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function logoutAuth() {
+  const res = await fetch("/api/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+  });
+  return await res.json().catch(() => ({ ok: res.ok }));
+}
+
+export async function patchMe(payload) {
+  const res = await fetch("/api/me", {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({ ok: false }));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function fetchLeaderboard(limit = 12, scope = "global") {
+  const normalizedScope = scope === "mine" ? "mine" : "global";
+  try {
+    const res = await fetch(
+      `/api/scores?limit=${encodeURIComponent(limit)}&scope=${encodeURIComponent(normalizedScope)}`,
+      { credentials: "same-origin" }
+    );
+    if (res.status === 401 && normalizedScope === "mine") {
+      return { source: "cloudflare", scope: "mine", requiresAuth: true, leaderboard: [], recent: [] };
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (data.ok) {
-      return { source: "cloudflare", leaderboard: data.leaderboard || [], recent: data.recent || [] };
+      return {
+        source: "cloudflare",
+        scope: normalizedScope,
+        requiresAuth: false,
+        leaderboard: data.leaderboard || [],
+        recent: data.recent || [],
+      };
     }
   } catch {
-    // Fall back to local cache
+    // Fall back to local cache for global view
+  }
+  if (normalizedScope === "mine") {
+    return { source: "local", scope: "mine", requiresAuth: true, leaderboard: [], recent: [] };
   }
   const local = loadLocalScores();
-  return { source: "local", leaderboard: local.slice(0, limit), recent: local.slice(0, 8) };
+  return { source: "local", scope: "global", requiresAuth: false, leaderboard: local.slice(0, limit), recent: local.slice(0, 8) };
 }
 
 export async function submitScore(payload) {
@@ -74,14 +135,17 @@ export async function submitScore(payload) {
   try {
     const res = await fetch("/api/scores", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (data.ok && data.record) {
-      saveLocalScore(data.record);
-      return { ok: true, source: "cloudflare", record: data.record };
+      if (!data.authenticated) {
+        saveLocalScore(data.record);
+      }
+      return { ok: true, source: "cloudflare", authenticated: Boolean(data.authenticated), record: data.record };
     }
   } catch {
     // Fall back to localStorage
