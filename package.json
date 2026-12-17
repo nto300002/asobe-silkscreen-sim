@@ -2,9 +2,11 @@
   "name": "asobe-silkscreen-sim",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "3D Silkscreen Craft Simulation Game built with Three.js, Vanilla JS, and Cloudflare Workers",
   "scripts": {
     "dev": "wrangler dev",
+    "test": "node --test tests/*.test.mjs",
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply silkscreen_sim_db --local",
     "db:migrate:remote": "wrangler d1 migrations apply silkscreen_sim_db --remote"

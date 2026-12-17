@@ -6,9 +6,20 @@
 
 export const ART_SIZE = 512;
 
+let customDesignCanvas = null;
+
+export function setCustomDesignCanvas(canvas) {
+  customDesignCanvas = canvas || null;
+}
+
 export function drawDesignMotif(ctx, designId, size = ART_SIZE) {
   ctx.save();
   ctx.clearRect(0, 0, size, size);
+  if (designId === "custom" && customDesignCanvas) {
+    ctx.drawImage(customDesignCanvas, 0, 0, size, size);
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = "#111111";
   ctx.strokeStyle = "#111111";
   ctx.lineCap = "round";
@@ -117,6 +128,132 @@ export function drawDesignMotif(ctx, designId, size = ART_SIZE) {
     ctx.font = "900 30px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("MUGI BAKERY", cx, cy + 120);
+  } else if (designId === "street") {
+    // Bold geometric crescent moon + minimalist owl emblem for high-contrast white-on-black tee
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 12, 162, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crescent moon
+    ctx.beginPath();
+    ctx.arc(cx, cy - 36, 92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(cx + 36, cy - 58, 76, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+
+    // Stylized geometric wings / diamond badge
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 10);
+    ctx.lineTo(cx + 84, cy + 44);
+    ctx.lineTo(cx, cy + 92);
+    ctx.lineTo(cx - 84, cy + 44);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(cx - 24, cy + 40, 14, 0, Math.PI * 2);
+    ctx.arc(cx + 24, cy + 40, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+
+    ctx.beginPath();
+    ctx.arc(cx - 24, cy + 40, 6, 0, Math.PI * 2);
+    ctx.arc(cx + 24, cy + 40, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = "900 30px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("NIGHT OWL", cx, cy + 138);
+  } else if (designId === "dryfit") {
+    // Sleek dynamic winged speed emblem for polyester running tee
+    ctx.lineWidth = 12;
+    for (let i = 0; i < 3; i++) {
+      const y = cy - 72 + i * 44;
+      ctx.beginPath();
+      ctx.moveTo(cx - 155 + i * 18, y);
+      ctx.lineTo(cx + 125 - i * 10, y - 24);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx + 155, cy - 68);
+    ctx.lineTo(cx + 95, cy + 44);
+    ctx.lineTo(cx + 138, cy + 44);
+    ctx.lineTo(cx + 178, cy - 68);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = "900 32px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("RUN FAST 42K", cx, cy + 126);
+  } else if (designId === "hoodie") {
+    // Bold wave + skateboard deck crest for heavy fleece hoodie
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.roundRect(cx - 148, cy - 148, 296, 296, 28);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(cx - 110, cy - 36, 220, 48, 24);
+    ctx.fill();
+    for (const wx of [-68, 68]) {
+      ctx.beginPath();
+      ctx.arc(cx + wx, cy + 32, 20, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.font = "900 28px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("CONCRETE WAVE", cx, cy - 78);
+    ctx.fillText("EST. 2026", cx, cy + 112);
+  } else if (designId === "workwear") {
+    // Industrial wrench + gear emblem for high-durability auto workwear
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 16, 128, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * 140, cy - 16 + Math.sin(a) * 140);
+      ctx.rotate(a);
+      ctx.fillRect(-14, -14, 28, 28);
+      ctx.restore();
+    }
+    ctx.fillRect(cx - 78, cy - 34, 156, 36);
+    ctx.beginPath();
+    ctx.arc(cx - 78, cy - 16, 34, 0, Math.PI * 2);
+    ctx.arc(cx + 78, cy - 16, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillRect(cx - 116, cy - 28, 36, 24);
+    ctx.fillRect(cx + 80, cy - 28, 36, 24);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.font = "900 26px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("AUTO WORKS", cx, cy + 162);
+  } else if (designId === "puff") {
+    // Chunky rounded bubble-cloud badge ideal for puff/3D high-density ink
+    for (const [bx, by, br] of [
+      [-80, -10, 58],
+      [-26, -54, 64],
+      [42, -46, 62],
+      [92, -4, 52],
+      [10, 12, 66],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(cx + bx, cy + by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.font = "900 48px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("PUFF!", cx, cy + 4);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.font = "900 28px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("3D PRINT LAB", cx, cy + 132);
   } else {
     ctx.beginPath();
     ctx.arc(cx, cy - 38, 94, 0, Math.PI * 2);
