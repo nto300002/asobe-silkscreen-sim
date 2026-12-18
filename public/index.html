@@ -23,6 +23,7 @@
         <div>
           <div class="brand-title">SILKSCREEN STUDIO 3D</div>
           <div class="brand-sub" id="order-badge">工房待機中</div>
+          <button class="topbar-hide-btn" id="btn-topbar-hide-menu" type="button" title="メニューとガイドを隠す (H)">メニューを隠す (H)</button>
         </div>
       </div>
 
@@ -50,6 +51,11 @@
         </div>
       </div>
     </header>
+
+    <!-- Floating Restore Topbar Button (shown in Artisan Mode when topbar is hidden) -->
+    <button class="floating-restore-menu-btn hidden" id="btn-artisan-show-menu" type="button" title="上部メニューを再表示 (H)">
+      ☰ メニューを表示 (H)
+    </button>
 
     <!-- Center Floating Interactive Hint -->
     <div class="canvas-hint hidden" id="canvas-hint"></div>
@@ -151,7 +157,7 @@
     <aside class="panel hidden" id="stage-panel" aria-live="polite">
       <div class="panel-top-actions">
         <button class="btn btn-uv panel-action-btn" id="btn-run-tutorial" type="button" title="この工程の操作方法を実画面で確認">🎓 チュートリアル</button>
-        <button class="btn btn-ghost panel-action-btn" id="btn-hide-guide" type="button" title="ガイドを隠す (H)">ガイドを隠す</button>
+        <button class="btn btn-ghost panel-action-btn" id="btn-hide-guide" type="button" title="ガイドを隠す (H)">ガイドを隠す (H)</button>
       </div>
       <!-- Screen Face Indicator Badge (part of the Guide Panel!) -->
       <div class="screen-face-badge hidden" id="screen-face-badge" aria-live="polite">
@@ -208,10 +214,6 @@
             <span class="gm-tab-icon">M</span>
             <span id="pc-mail-client-tab">受信トレイ (1) - StudioMail</span>
           </div>
-          <div class="gm-tab hidden" id="pc-tab-estimate" role="tab" tabindex="0">
-            <span class="gm-tab-icon" style="background:#2563eb;">📄</span>
-            <span id="pc-estimate-tab-label">見積書.pdf</span>
-          </div>
           <button class="gm-close-btn" id="pc-quote-close" type="button" title="PC画面を閉じる">✕</button>
         </div>
 
@@ -237,7 +239,7 @@
           <div class="gm-header-icons">⚙ &nbsp; ☷ &nbsp; <span class="gm-avatar-me">工</span></div>
         </div>
 
-        <!-- Gmail Workspace: Left Sidebar + Main Email Thread -->
+        <!-- Gmail Workspace: Left Sidebar + Unified Single-Screen Mail & Estimate Thread -->
         <div class="gm-workspace" id="pc-mail-workspace">
           <aside class="gm-sidebar">
             <div class="gm-compose-btn">✎ 作成</div>
@@ -254,8 +256,11 @@
           <div class="gm-thread" id="pc-quote-body"></div>
         </div>
 
-        <!-- Estimate Sheet File Viewer Tab (opened from '見積もり情報を見る') -->
-        <div class="gm-estimate-view hidden" id="pc-estimate-view"></div>
+        <!-- Always-visible Bottom Tutorial Strip inside Order Reception Screen -->
+        <div class="gm-bottom-tutorial" id="pc-quote-bottom-tutorial">
+          <span class="gm-tut-badge">🔰 チュートリアル</span>
+          <span id="pc-quote-bottom-tut-text">メール内の相場感を参考に製版代・印刷単価を入力し、送信してください。高く見積もるほど粗利は増えますが納品時の査定が厳しくなり、目標スコアを超えると⭐評判UP・下回ると評判DOWNします。</span>
+        </div>
       </div>
     </div>
 
@@ -274,7 +279,7 @@
           </div>
           <div class="ps-menubar-right">
             <span class="ps-doc-tab" id="ps-doc-title">client_design.psd @ 100% (グレースケール)</span>
-            <button class="btn btn-ghost btn-sm" id="ps-btn-toggle-guide" type="button" style="padding:3px 9px;font-size:11px;">ガイドを隠す</button>
+            <button class="btn btn-ghost btn-sm" id="ps-btn-toggle-guide" type="button" style="padding:3px 9px;font-size:11px;">ガイドを隠す (H)</button>
             <button class="ps-close-btn" id="ps-btn-close" type="button">✕</button>
           </div>
         </div>
@@ -378,18 +383,30 @@
           <button class="btn btn-ghost" id="btn-auth-account" type="button" style="white-space:nowrap;">🔐 ログイン</button>
         </div>
 
-        <!-- Default Tutorial Mode Hero Entry -->
-        <div class="tutorial-mode-card" id="tutorial-mode-card">
-          <div class="tutorial-mode-info">
-            <span class="tut-default-pill">DEFAULT • はじめての方へ</span>
-            <strong>🎓 チュートリアルモードで始める</strong>
-            <span class="tutorial-mode-desc">各工程ごとに実際の画面上で操作補助（動きのガイド）を表示しながら、シルクスクリーンの全工程を体験できます。</span>
+        <!-- Studio Reputation Gauge (Title Screen) -->
+        <div class="title-rep-bar" id="title-reputation-bar" aria-live="polite">
+          <div class="title-rep-head">
+            <span>⭐ 工房の評判ゲージ：<strong id="title-rep-rank">街の印刷工房</strong></span>
+            <strong id="title-rep-val" style="color:#fde047;">50 / 100</strong>
           </div>
-          <button class="btn btn-primary" id="btn-start-tutorial-mode" type="button">チュートリアルで開始</button>
+          <div class="rep-track"><div class="rep-fill" id="title-rep-fill" style="width:50%;"></div></div>
+          <div class="title-rep-sub">納品時の査定スコアが顧客の期待ラインを上回ると評判UP、下回ると評判DOWN！</div>
         </div>
 
+        <!-- 🔒 PROTECTED BY SPEC-DSL (specs/title-entry.spec.json) & npm test: DO NOT DELETE #order-grid or #dev-entry-box -->
+        <div class="order-section-head">
+          <h2 class="section-heading" style="margin:0;">案件を選ぶ（ボディ別）</h2>
+          <div class="order-filter-bar" id="order-filter-bar" role="tablist" aria-label="ボディ絞り込み">
+            <button class="order-filter-chip active" data-filter="all" type="button">すべて (10)</button>
+            <button class="order-filter-chip" data-filter="tshirt" type="button">👕 Tシャツ</button>
+            <button class="order-filter-chip" data-filter="tote" type="button">👜 トート</button>
+            <button class="order-filter-chip" data-filter="apron" type="button">🎽 エプロン</button>
+          </div>
+        </div>
+        <div class="order-grid" id="order-grid"></div>
+
         <!-- Custom Mode Hub Entry (Gallery + Original Design Import) -->
-        <div class="custom-mode-card" id="custom-mode-card">
+        <div class="custom-mode-card" id="custom-mode-card" style="margin-top:16px;">
           <div class="tutorial-mode-info">
             <span class="extra-pill pill-amber">CUSTOM • ギャラリー＆オリジナル制作</span>
             <strong>🎨 カスタムモード</strong>
@@ -397,18 +414,6 @@
           </div>
           <button class="btn btn-primary" id="btn-open-custom-mode" type="button">🎨 カスタムモードを開く</button>
         </div>
-
-        <!-- 🔒 PROTECTED BY SPEC-DSL (specs/title-entry.spec.json) & npm test: DO NOT DELETE #order-grid or #dev-entry-box -->
-        <div class="order-section-head">
-          <h2 class="section-heading" style="margin:0;">案件を選ぶ（素材・乾燥工程別）</h2>
-          <div class="order-filter-bar" id="order-filter-bar" role="tablist" aria-label="素材フィルタ">
-            <button class="order-filter-chip active" data-filter="all" type="button">すべて (9)</button>
-            <button class="order-filter-chip" data-filter="cotton" type="button">綿・帆布</button>
-            <button class="order-filter-chip" data-filter="poly_work" type="button">ポリ・作業着</button>
-            <button class="order-filter-chip" data-filter="special" type="button">2度刷り・発泡</button>
-          </div>
-        </div>
-        <div class="order-grid" id="order-grid"></div>
 
         <!-- Local-only Dev Test Entry (never shown in production; shown on localhost/127.0.0.1 by initLocalDevTools) -->
         <div class="dev-entry-box hidden" id="dev-entry-box">

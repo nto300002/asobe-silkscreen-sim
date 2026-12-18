@@ -527,3 +527,118 @@ test("SEC-4 & SEC-5: PATCH /api/me rejects oversized/invalid preferences and log
   const okBody = await okRes.json();
   assert.deepEqual(okBody.user.preferences, { soundEnabled: true, theme: "dark" });
 });
+
+test("POST /api/scores applies quoteStrictness (>=1.0) consistently and blocks inflation (<1.0)", async () => {
+  const db = createMockDB();
+  const env = { DB: db, AUTH_MODE: "mock" };
+
+  // Raw weighted total = 84 (quote 84, vector 84, plate 84, print 84, cleanup 84)
+  // strictness = 1.6 -> 100 - (100 - 84) * 1.6 = 74.4 -> 74 (stars = 3)
+  const strictRes = await worker.fetch(
+    new Request("http://localhost:8787/api/scores", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.41" },
+      body: JSON.stringify({
+        studioName: "厳格査定工房",
+        orderId: "order-coffee",
+        orderTitle: "テスト案件",
+        profit: 20000,
+        quoteScore: 84,
+        vectorScore: 84,
+        plateScore: 84,
+        printScore: 84,
+        cleanupScore: 84,
+        quoteStrictness: 1.6,
+      }),
+    }),
+    env
+  );
+  assert.equal(strictRes.status, 201);
+  const strictBody = await strictRes.json();
+  assert.equal(strictBody.record.total_score, 74);
+  assert.equal(strictBody.record.stars, 3);
+
+  // Attempting to inflate score with quoteStrictness < 1.0 must clamp to 1.0 (stays 84)
+  const cheatRes = await worker.fetch(
+    new Request("http://localhost:8787/api/scores", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.42" },
+      body: JSON.stringify({
+        studioName: "水増し検証",
+        orderId: "order-coffee",
+        orderTitle: "テスト案件",
+        profit: 20000,
+        quoteScore: 84,
+        vectorScore: 84,
+        plateScore: 84,
+        printScore: 84,
+        cleanupScore: 84,
+        quoteStrictness: 0.2,
+      }),
+    }),
+    env
+  );
+  assert.equal(cheatRes.status, 201);
+  const cheatBody = await cheatRes.json();
+  assert.equal(cheatBody.record.total_score, 84);
+  assert.equal(cheatBody.record.stars, 4);
+});
+
+test("PATCH /api/me clamps preferences.reputation to [0, 100] and isolates per user", async () => {
+  const db = createMockDB();
+  const env = { DB: db, AUTH_MODE: "mock" };
+
+  const loginA = await worker.fetch(
+    new Request("http://localhost:8787/api/auth/dev-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "user_a" }),
+    }),
+    env
+  );
+  const cookieA = extractCookiePair(loginA, "ss_session");
+
+  const loginB = await worker.fetch(
+    new Request("http://localhost:8787/api/auth/dev-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "user_b" }),
+    }),
+    env
+  );
+  const cookieB = extractCookiePair(loginB, "ss_session");
+
+  // user_a sets reputation = 135 -> clamped to 100
+  const patchA = await worker.fetch(
+    new Request("http://localhost:8787/api/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({ preferences: { reputation: 135 } }),
+    }),
+    env
+  );
+  assert.equal(patchA.status, 200);
+  assert.equal((await patchA.json()).user.preferences.reputation, 100);
+
+  // user_b sets reputation = -20 -> clamped to 0
+  const patchB = await worker.fetch(
+    new Request("http://localhost:8787/api/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookieB },
+      body: JSON.stringify({ preferences: { reputation: -20 } }),
+    }),
+    env
+  );
+  assert.equal(patchB.status, 200);
+  assert.equal((await patchB.json()).user.preferences.reputation, 0);
+
+  // Verify user_a still has 100 and user_b has 0
+  const meA = await (
+    await worker.fetch(new Request("http://localhost:8787/api/auth/me", { headers: { Cookie: cookieA } }), env)
+  ).json();
+  const meB = await (
+    await worker.fetch(new Request("http://localhost:8787/api/auth/me", { headers: { Cookie: cookieB } }), env)
+  ).json();
+  assert.equal(meA.user.preferences.reputation, 100);
+  assert.equal(meB.user.preferences.reputation, 0);
+});

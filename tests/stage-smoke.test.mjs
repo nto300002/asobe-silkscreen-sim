@@ -26,7 +26,15 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
   const appCode = fs.readFileSync(path.join(ROOT, "public/js/app.js"), "utf8");
   const curingRulesCode = fs.readFileSync(path.join(ROOT, "public/js/curingRules.js"), "utf8");
   const ordersCode = fs.readFileSync(path.join(ROOT, "public/js/orders.js"), "utf8");
+  const scoringCode = fs.readFileSync(path.join(ROOT, "public/js/scoring.js"), "utf8");
+  const audioCode = fs.readFileSync(path.join(ROOT, "public/js/audio.js"), "utf8");
+  const inkSelectCode = fs.readFileSync(path.join(ROOT, "public/js/inkSelect.js"), "utf8");
+  const devToolsCode = fs.readFileSync(path.join(ROOT, "public/js/devTools.js"), "utf8");
+  const collectionModalCode = fs.readFileSync(path.join(ROOT, "public/js/collectionModal.js"), "utf8");
   const dryingCode = fs.readFileSync(path.join(ROOT, "public/js/stages/drying.js"), "utf8");
+  const quoteCode = fs.readFileSync(path.join(ROOT, "public/js/stages/quote.js"), "utf8");
+  const vectorCode = fs.readFileSync(path.join(ROOT, "public/js/stages/vector.js"), "utf8");
+  const resultCode = fs.readFileSync(path.join(ROOT, "public/js/stages/result.js"), "utf8");
 
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
   const elMap = new Map();
@@ -93,7 +101,7 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
     stripModuleLines(curingRulesCode) +
       "\n" +
       stripModuleLines(ordersCode) +
-      "\nreturn { ORDERS, INK_PALETTE, DRYER_TYPES, OIL_THICKNESS_OPTIONS, getAvailableDryers, getRecommendedOilThickness, getActiveCuringStep, hasNextCuringStepInPass, getRecommendedDryerIds, getRecommendedDryerId, evaluateCuringResult, isHandheldDryer, evaluateQuote };"
+      "\nreturn { ORDERS, INK_PALETTE, DRYER_TYPES, OIL_THICKNESS_OPTIONS, getAvailableDryers, getRecommendedOilThickness, getActiveCuringStep, hasNextCuringStepInPass, getRecommendedDryerIds, getRecommendedDryerId, evaluateCuringResult, isHandheldDryer, evaluateQuote, computeQuoteAssessmentProfile, orderRequiresInkMix };"
   )();
 
   const stubCanvas = makeEl("stub-canvas");
@@ -156,9 +164,20 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
   };
 
   vm.runInNewContext(
-    stripModuleLines(dryingCode) +
-      "\n" +
-      stripModuleLines(appCode) +
+    [
+      scoringCode,
+      audioCode,
+      inkSelectCode,
+      devToolsCode,
+      collectionModalCode,
+      dryingCode,
+      quoteCode,
+      vectorCode,
+      resultCode,
+      appCode,
+    ]
+      .map(stripModuleLines)
+      .join("\n") +
       "\nglobalThis.__smoke = { DEV_STAGES, ORDERS, startOrder, jumpToDevStage, cleanupActiveStage, game };",
     sandbox,
     { filename: "public/js/app.js" }

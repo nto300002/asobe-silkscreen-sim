@@ -3,7 +3,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ORDERS } from "../public/js/orders.js";
+import { ORDERS, orderRequiresInkMix } from "../public/js/orders.js";
 import {
   getAvailableDryers,
   getRecommendedOilThickness,
@@ -27,7 +27,7 @@ test("Oil-based orders exclude hairdryer and offer heatgun, conveyor, flash, hea
 
 test("Water-based orders offer ONLY hairdryer", () => {
   const waterOrders = ORDERS.filter((o) => o.inkType === "water");
-  assert.equal(waterOrders.length, 2, "Expected 2 water-based orders");
+  assert.equal(waterOrders.length, 3, "Expected 3 water-based orders");
   for (const order of waterOrders) {
     const ids = getAvailableDryers(order).map((d) => d.id);
     assert.deepEqual(ids, ["hairdryer"]);
@@ -120,4 +120,18 @@ test("Hoodie 2-coat pass 2 accepts both conveyor and flash in recommended array"
   assert.equal(isHandheldDryer("hairdryer"), true);
   assert.equal(isHandheldDryer("heatgun"), true);
   assert.equal(isHandheldDryer("heatpress"), false);
+});
+
+test("orderRequiresInkMix returns true ONLY when target inkColor is not in INK_PALETTE", () => {
+  const sakura = ORDERS.find((o) => o.id === "order-sakura");
+  assert.ok(sakura, "order-sakura must exist");
+  assert.equal(orderRequiresInkMix(sakura), true);
+
+  for (const order of ORDERS.filter((o) => o.id !== "order-sakura")) {
+    assert.equal(
+      orderRequiresInkMix(order),
+      false,
+      `${order.id} uses a preset palette color and should not require mixing`
+    );
+  }
 });

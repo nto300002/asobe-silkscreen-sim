@@ -599,8 +599,14 @@ export function renderDryingStage(deps) {
             game.printCoatPass = (game.printCoatPass || 1) + 1;
             game.curingStepIndex = 0;
             game.flashPreCured = false;
-            game.inkPhase = "select";
-            game.inkStirPct = 0;
+            game.inkPhase = "apply";
+            game.inkStirPct = 100;
+            if (!game.selectedInkId) {
+              game.activeInkHex = game.order.inkColor;
+            } else {
+              game.activeInkHex = game.activeInkHex || game.order.inkColor;
+            }
+            studio.setActiveInkColor?.(game.activeInkHex);
             game.inkEdgeSegments.fill(0);
             game.inkEdgePct = 0;
             game.printedCount = 0;
@@ -738,8 +744,14 @@ export function renderDryingStage(deps) {
         game.printCoatPass = (game.printCoatPass || 1) + 1;
         game.curingStepIndex = 0;
         game.flashPreCured = false;
-        game.inkPhase = "select";
-        game.inkStirPct = 0;
+        game.inkPhase = "apply";
+        game.inkStirPct = 100;
+        if (!game.selectedInkId) {
+          game.activeInkHex = game.order.inkColor;
+        } else {
+          game.activeInkHex = game.activeInkHex || game.order.inkColor;
+        }
+        studio.setActiveInkColor?.(game.activeInkHex);
         game.inkEdgeSegments.fill(0);
         game.inkEdgePct = 0;
         game.printedCount = 0;
