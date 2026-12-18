@@ -90,6 +90,9 @@
     <!-- Floating Tool Switcher Bar (visible even when Guide Panel is hidden!) -->
     <div class="tool-switch-bar hidden" id="tool-switch-bar" aria-label="ツール切替"></div>
 
+    <!-- Analog Clock-Style Rotary Timer for Flash Dryer -->
+    <div class="flash-clock-timer hidden" id="flash-clock-timer" aria-label="フラッシュ乾燥タイマー"></div>
+
     <!-- UV Exposure Live Gauge (Bottom-center after UV Switch ON, matching guide bar!) -->
     <div class="uv-live-hud hidden" id="uv-live-hud" aria-live="polite">
       <div class="meter-label" style="margin-bottom:4px;">
@@ -305,14 +308,14 @@
           <div class="ps-inspector" id="ps-inspector">
             <div class="ps-sec">
               <div class="ps-sec-title">ベクター鮮明化</div>
-              <p class="ps-help">ぼやけたデザインの輪郭をクリック（またはドラッグ）して、くっきり鮮明なベクター線に変換しよう！</p>
+              <p class="ps-help">ぼやけたデザインの輪郭（青い丸）を1回ずつクリックして、くっきり鮮明なベクター線に変換しよう！（長押し不可）</p>
               <div class="meter-label"><span>輪郭の鮮明化</span><strong id="ps-val-vq">0%</strong></div>
               <div class="meter-track"><div class="meter-fill" id="ps-bar-vq"></div></div>
             </div>
 
             <div class="ps-sec">
               <div class="ps-sec-title">位置合わせ印（トンボ）</div>
-              <button class="btn btn-ghost btn-full" id="ps-btn-tombo" type="button">✚ 上下中央にトンボを打つ</button>
+              <button class="btn btn-ghost btn-full" id="ps-btn-tombo" type="button" draggable="true">✚ トンボ（中央の基準線へドラッグ）</button>
             </div>
 
             <button class="btn btn-primary btn-full" id="ps-btn-apply" disabled>ベクター版下を確定して閉じる</button>

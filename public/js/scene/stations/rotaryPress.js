@@ -3,59 +3,224 @@
  * Extracted from scene.js to keep StudioScene modular.
  */
 import * as THREE from "three";
+import {
+  createRealisticSpatula,
+  createLiquidInkMaterial,
+  createLiquidInkSurfaceGeometry,
+  createViscousInkBeadGeometry,
+} from "../props/spatulaAndInk.js";
+import { createSprayCanHand } from "../props/sprayHand.js";
 
 export function buildRotaryPressStation(INK_JAR_LOCAL) {
-  // PAT-series 4-Station Rotary Screen Printing Press (Image 1!) at x = 2.4, y = 0, z = 1.25
+  // Industrial 4-Color / 4-Station Rotary Screen Printing Press at x = 2.4, y = 0, z = 1.25
   const group = new THREE.Group();
   group.position.set(2.4, 0, 1.25);
 
-  const darkSteel = new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.5, metalness: 0.55 });
-  const orangeSteel = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.42, metalness: 0.35 });
-  const alumMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.75 });
-  const whitePlatenMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.6 });
+  // Authentic powder-coated industrial rotary press palette (blue A-frame, yellow arms, silver turrets & gas springs)
+  const blueFrameMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.36, metalness: 0.22 });
+  const yellowArmMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.34, metalness: 0.18 });
+  const silverSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xe5ecf4,
+    emissive: 0xd0dae6,
+    emissiveIntensity: 0.1,
+    roughness: 0.26,
+    metalness: 0.28,
+  });
+  const chromeRodMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    emissive: 0xdce4ee,
+    emissiveIntensity: 0.16,
+    roughness: 0.14,
+    metalness: 0.32,
+  });
+  const darkKnobMat = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.48, metalness: 0.18 });
+  const yellowWheelMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32, metalness: 0.06 });
+  const mdfEdgeMat = new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.72 });
+  const whitePlatenMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.58 });
 
-  // Central dark steel column
-  const column = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 0.42), darkSteel);
-  column.position.y = 0.56;
-  column.castShadow = true;
-  group.add(column);
+  // Helper: black fluted star-shaped clamping knob on a threaded silver stud
+  const createStarKnob = (scale = 1) => {
+    const kGroup = new THREE.Group();
+    const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.012 * scale, 0.012 * scale, 0.11 * scale, 10), chromeRodMat);
+    stud.position.y = 0.055 * scale;
+    kGroup.add(stud);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.032 * scale, 0.026 * scale, 0.042 * scale, 12), darkKnobMat);
+    core.position.y = 0.118 * scale;
+    kGroup.add(core);
+    for (let l = 0; l < 5; l++) {
+      const a = (l / 5) * Math.PI * 2;
+      const lobe = new THREE.Mesh(new THREE.CylinderGeometry(0.016 * scale, 0.014 * scale, 0.04 * scale, 8), darkKnobMat);
+      lobe.position.set(Math.cos(a) * 0.026 * scale, 0.118 * scale, Math.sin(a) * 0.026 * scale);
+      kGroup.add(lobe);
+    }
+    return kGroup;
+  };
 
-  // 4-leg X-shaped base
+  // Helper: twin pillow-block hinge bearing assembly
+  const createPillowBlock = () => {
+    const pb = new THREE.Group();
+    for (const sx of [-0.085, 0.085]) {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.022, 0.095), silverSteelMat);
+      base.position.set(sx, 0.011, 0);
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.036, 14), silverSteelMat);
+      housing.rotation.z = Math.PI / 2;
+      housing.position.set(sx, 0.044, 0);
+      const bearingRing = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.04, 12), darkKnobMat);
+      bearingRing.rotation.z = Math.PI / 2;
+      bearingRing.position.set(sx, 0.044, 0);
+      pb.add(base, housing, bearingRing);
+    }
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 12), chromeRodMat);
+    pin.rotation.z = Math.PI / 2;
+    pin.position.set(0, 0.044, 0);
+    pb.add(pin);
+    return pb;
+  };
+
+  // Helper: blue U-shaped registration gate with dual yellow nylon roller wheels
+  const createRegistrationGate = (compact = false) => {
+    const gate = new THREE.Group();
+    const s = compact ? 0.82 : 1.0;
+    const basePlate = new THREE.Mesh(new THREE.BoxGeometry(0.19 * s, 0.018 * s, 0.14 * s), blueFrameMat);
+    basePlate.position.y = 0.009 * s;
+    gate.add(basePlate);
+    for (const sx of [-0.078 * s, 0.078 * s]) {
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.02 * s, 0.115 * s, 0.12 * s), blueFrameMat);
+      ear.position.set(sx, 0.065 * s, 0);
+      gate.add(ear);
+      // Yellow nylon registration roller wheel
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.042 * s, 0.042 * s, 0.026 * s, 16), yellowWheelMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(sx * 0.72, 0.095 * s, 0);
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.011 * s, 0.011 * s, 0.05 * s, 10), chromeRodMat);
+      axle.rotation.z = Math.PI / 2;
+      axle.position.set(sx * 0.85, 0.095 * s, 0);
+      gate.add(wheel, axle);
+    }
+    // Twin black micro-registration lock bolts on front face of gate
+    for (const bx of [-0.028 * s, 0.028 * s]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.016 * s, 0.016 * s, 0.03 * s, 8), darkKnobMat);
+      bolt.rotation.x = Math.PI / 2;
+      bolt.position.set(bx, 0.048 * s, 0.065 * s);
+      gate.add(bolt);
+    }
+    return gate;
+  };
+
+  // 1) Blue 4-Leg A-Frame Steel Base Stand (y = 0 to y = 0.94)
   for (let i = 0; i < 4; i++) {
     const legWrap = new THREE.Group();
     legWrap.rotation.y = Math.PI / 4 + (i * Math.PI) / 2;
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 1.15), darkSteel);
-    leg.position.set(0, 0.08, 0.55);
-    leg.rotation.x = 0.08;
+
+    // Angled blue square leg
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.96, 0.1), blueFrameMat);
+    leg.position.set(0, 0.45, 0.44);
+    leg.rotation.x = -0.25;
+    leg.castShadow = true;
     legWrap.add(leg);
+
+    // Rubber leveling foot pad
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.072, 0.03, 12), darkKnobMat);
+    foot.position.set(0, 0.015, 0.56);
+    legWrap.add(foot);
+
+    // Lower & mid horizontal cross-brace beams connecting adjacent legs
+    const lowerBrace = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.065, 0.055), blueFrameMat);
+    lowerBrace.position.set(0.34, 0.22, 0.34);
+    lowerBrace.rotation.y = Math.PI / 4;
+    legWrap.add(lowerBrace);
+
+    const midBrace = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.055, 0.05), blueFrameMat);
+    midBrace.position.set(0.27, 0.5, 0.27);
+    midBrace.rotation.y = Math.PI / 4;
+    legWrap.add(midBrace);
+
     group.add(legWrap);
   }
 
-  // Orange rotary hub
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.32, 8), orangeSteel);
-  hub.position.y = 1.18;
-  group.add(hub);
+  // Heavy circular blue top flange plate with 8 perimeter hex bolts + central bearing collar
+  const baseFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.045, 28), blueFrameMat);
+  baseFlange.position.y = 0.89;
+  baseFlange.castShadow = true;
+  group.add(baseFlange);
 
-  // 4 Orange Platen Arms & White Platens (front +Z is the active working platen!)
+  const bearingCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.085, 20), blueFrameMat);
+  bearingCollar.position.y = 0.945;
+  group.add(bearingCollar);
+
+  for (let b = 0; b < 8; b++) {
+    const a = (b / 8) * Math.PI * 2;
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.028, 6), darkKnobMat);
+    bolt.position.set(Math.cos(a) * 0.34, 0.922, Math.sin(a) * 0.34);
+    group.add(bolt);
+  }
+
+  // 2) Central Brushed-Silver Spindle & Dual Circular Turret Discs
+  const centralSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.66, 20), silverSteelMat);
+  centralSpindle.position.y = 1.29;
+  centralSpindle.castShadow = true;
+  group.add(centralSpindle);
+
+  // Lower silver turret plate (supports 4 platen arms) + 4 diagonal support struts
+  const lowerTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.036, 28), silverSteelMat);
+  lowerTurret.position.y = 1.07;
+  group.add(lowerTurret);
+
+  for (let s = 0; s < 4; s++) {
+    const a = Math.PI / 4 + (s * Math.PI) / 2;
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.22, 10), silverSteelMat);
+    strut.position.set(Math.cos(a) * 0.16, 1.01, Math.sin(a) * 0.16);
+    strut.rotation.z = -Math.cos(a) * 0.65;
+    strut.rotation.x = Math.sin(a) * 0.65;
+    group.add(strut);
+  }
+
+  // Upper silver turret plate (supports 4 print head arms, pillow blocks & gas springs)
+  const upperTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 28), silverSteelMat);
+  upperTurret.position.y = 1.36;
+  group.add(upperTurret);
+
+  // Central tension post anchor cap (where all 8 hydraulic gas springs terminate)
+  const tensionHub = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 0.16, 16), silverSteelMat);
+  tensionHub.position.y = 1.46;
+  group.add(tensionHub);
+
+  // 3) 4 Yellow Square Platen Arms, Blue Registration Gates & MDF-Edged Melamine Platens
   for (let i = 0; i < 4; i++) {
     const armWrap = new THREE.Group();
     armWrap.rotation.y = (i * Math.PI) / 2;
 
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 1.35), orangeSteel);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.11, 1.38), yellowArmMat);
     arm.position.set(0, 1.18, 0.78);
+    arm.castShadow = true;
     armWrap.add(arm);
 
+    // Blue U-bracket registration gate with dual yellow roller wheels
+    const regGate = createRegistrationGate(i === 0);
+    regGate.position.set(0, 1.235, i === 0 ? 0.36 : 0.42);
+    armWrap.add(regGate);
+
+    // Under-platen mounting bracket & black micro-leveling thumb-screws
+    const underBracket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.42), darkKnobMat);
+    underBracket.position.set(0, 1.23, 1.12);
+    armWrap.add(underBracket);
+    for (const kz of [0.96, 1.28]) {
+      const underKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.075, 10), darkKnobMat);
+      underKnob.position.set(0, 1.175, kz);
+      armWrap.add(underKnob);
+    }
+
     if (i === 0) {
-      // Active front platen (+Z) with dynamic canvas texture (white board + BLACK VERTICAL CENTER LINE + adhesive sheen!)
+      // Active front platen (+Z) with dynamic canvas texture & natural MDF wood side edges
       const frontPlaten = new THREE.Mesh(
         new THREE.BoxGeometry(1.42, 0.06, 1.56),
         [
-          whitePlatenMat,
-          whitePlatenMat,
+          mdfEdgeMat,
+          mdfEdgeMat,
           new THREE.MeshStandardMaterial({ map: this.platenTexture, roughness: 0.55 }),
-          whitePlatenMat,
-          whitePlatenMat,
-          whitePlatenMat,
+          mdfEdgeMat,
+          mdfEdgeMat,
+          mdfEdgeMat,
         ]
       );
       frontPlaten.position.set(0, 1.28, 1.15);
@@ -63,13 +228,19 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
       armWrap.add(frontPlaten);
       this.frontPlatenMesh = frontPlaten;
 
-      // T-shirt neck tab on front platen
-      const neckTab = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.06, 0.24), whitePlatenMat);
+      // T-shirt neck tab on front platen with matching MDF side edges
+      const neckTab = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.06, 0.24),
+        [mdfEdgeMat, mdfEdgeMat, whitePlatenMat, mdfEdgeMat, mdfEdgeMat, mdfEdgeMat]
+      );
       neckTab.position.set(0, 1.28, 2.02);
       armWrap.add(neckTab);
     } else {
-      // Other 3 rotary platens with black center line decal
-      const platen = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.055, 1.38), whitePlatenMat);
+      // Other 3 rotary platens with white melamine top, MDF wood edges & black center line
+      const platen = new THREE.Mesh(
+        new THREE.BoxGeometry(1.26, 0.055, 1.38),
+        [mdfEdgeMat, mdfEdgeMat, whitePlatenMat, mdfEdgeMat, mdfEdgeMat, mdfEdgeMat]
+      );
       platen.position.set(0, 1.28, 1.12);
       armWrap.add(platen);
 
@@ -78,44 +249,119 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
         new THREE.MeshBasicMaterial({ color: 0x111111 })
       );
       centerLine.rotation.x = -Math.PI / 2;
-      centerLine.position.set(0, 1.312, 1.12);
+      centerLine.position.set(0, 1.31, 1.12);
       armWrap.add(centerLine);
     }
     group.add(armWrap);
   }
 
-  // Upper 4-arm aluminum clamp turret
-  const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.24, 16), darkSteel);
-  turret.position.y = 1.48;
-  group.add(turret);
-
-  // 3 decorative rear/side screen clamp arms
+  // 4) 3 Raised Decorative Rear/Side Print Head Arms (yellow arms + pillow blocks + dual gas springs + 4 star knobs)
   for (const i of [1, 2, 3]) {
-    const clampWrap = new THREE.Group();
-    clampWrap.rotation.y = (i * Math.PI) / 2;
-    const clampArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.62), alumMat);
-    clampArm.position.set(0, 1.72, 0.42);
-    clampArm.rotation.x = -0.55;
-    clampWrap.add(clampArm);
-    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10), darkSteel);
-    knob.position.set(0, 1.92, 0.56);
-    clampWrap.add(knob);
-    group.add(clampWrap);
+    const headWrap = new THREE.Group();
+    headWrap.rotation.y = (i * Math.PI) / 2;
+
+    // Pillow-block hinge bearing on upper silver turret
+    const pb = createPillowBlock();
+    pb.position.set(0, 1.38, 0.27);
+    headWrap.add(pb);
+
+    // Raised yellow square print arm (angled ~36 deg upward)
+    const armPivot = new THREE.Group();
+    armPivot.position.set(0, 1.424, 0.27);
+    armPivot.rotation.x = -0.62;
+
+    const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.62), yellowArmMat);
+    upperArm.position.set(0, 0.02, 0.28);
+    upperArm.castShadow = true;
+    armPivot.add(upperArm);
+
+    // Yellow U-channel screen clamp cradle with flared wings
+    const cradleBase = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.032, 0.34), yellowArmMat);
+    cradleBase.position.set(0, 0.08, 0.56);
+    armPivot.add(cradleBase);
+    for (const sx of [-0.275, 0.275]) {
+      const sideFlange = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.11, 0.34), yellowArmMat);
+      sideFlange.position.set(sx, 0.035, 0.56);
+      armPivot.add(sideFlange);
+    }
+
+    // Silver aluminum clamping bar across the outer jaw
+    const clampBar = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.042, 0.045), silverSteelMat);
+    clampBar.position.set(0, 0.03, 0.72);
+    armPivot.add(clampBar);
+
+    // 4 black star-shaped hand-tightening knobs (2 left, 2 right)
+    for (const kx of [-0.18, 0.18]) {
+      for (const kz of [0.47, 0.64]) {
+        const starKnob = createStarKnob(0.95);
+        starKnob.position.set(kx, 0.095, kz);
+        armPivot.add(starKnob);
+      }
+    }
+    headWrap.add(armPivot);
+
+    // Dual silver hydraulic gas springs flanking the arm (connecting central tension hub to raised arm)
+    for (const sx of [-0.095, 0.095]) {
+      const springCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 12), silverSteelMat);
+      springCyl.position.set(sx, 1.56, 0.22);
+      springCyl.rotation.x = 1.02;
+      const pistonRod = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.22, 10), darkKnobMat);
+      pistonRod.position.set(sx, 1.65, 0.38);
+      pistonRod.rotation.x = 1.02;
+      headWrap.add(springCyl, pistonRod);
+    }
+
+    group.add(headWrap);
   }
 
-  // Active front hinged Screen Clamp Arm (pivots down to lay screen flat on front platen!)
+  // 5) Active Front Hinged Screen Clamp Arm (pivots down to lay screen flat on front platen!)
+  const frontPb = createPillowBlock();
+  frontPb.position.set(0, 1.38, 0.24);
+  group.add(frontPb);
+
+  // Dual silver gas springs flanking the front hinge
+  for (const sx of [-0.11, 0.11]) {
+    const springCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 12), silverSteelMat);
+    springCyl.position.set(sx, 1.49, 0.14);
+    springCyl.rotation.x = 1.25;
+    group.add(springCyl);
+  }
+
   this.screenArmPivot = new THREE.Group();
   this.screenArmPivot.position.set(0, 1.38, 0.28);
 
-  const clampHead = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.22), alumMat);
-  clampHead.position.set(0, 0.04, 0.12);
+  // Yellow U-channel front clamp cradle with flared wings
+  const clampHead = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.075, 0.22), yellowArmMat);
+  clampHead.position.set(0, 0.048, 0.11);
   this.screenArmPivot.add(clampHead);
+  for (const sx of [-0.285, 0.285]) {
+    const sideWing = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.095, 0.24), yellowArmMat);
+    sideWing.position.set(sx, 0.032, 0.11);
+    this.screenArmPivot.add(sideWing);
+  }
 
-  // Orange adjustment handles (matching PAT inset!)
-  for (const sx of [-0.32, 0.32]) {
-    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.04), orangeSteel);
-    lever.position.set(sx, 0.04, 0.12);
-    this.screenArmPivot.add(lever);
+  // Silver aluminum screen clamping bar holding the top edge of the active screen
+  const frontClampBar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.042, 0.048), silverSteelMat);
+  frontClampBar.position.set(0, 0.045, 0.225);
+  this.screenArmPivot.add(frontClampBar);
+
+  // 4 black star-shaped hand-tightening knobs on the active front clamp cradle
+  for (const kx of [-0.19, 0.19]) {
+    for (const kz of [0.05, 0.16]) {
+      const starKnob = createStarKnob(0.82);
+      starKnob.position.set(kx, 0.085, kz);
+      this.screenArmPivot.add(starKnob);
+    }
+  }
+
+  // Side micro-registration adjustment levers
+  for (const sx of [-0.34, 0.34]) {
+    const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 10), chromeRodMat);
+    lever.rotation.z = Math.PI / 2;
+    lever.position.set(sx, 0.048, 0.11);
+    const tipKnob = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), darkKnobMat);
+    tipKnob.position.set(sx + (sx > 0 ? 0.07 : -0.07), 0.048, 0.11);
+    this.screenArmPivot.add(lever, tipKnob);
   }
 
   // Container where activeScreen docks during printing
@@ -156,78 +402,49 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   this.fabricHands.visible = false;
   this.garmentGroup.add(this.fabricHands);
 
-  // 3D Spray Glue Can held at an angle by a detailed articulated 3D Hand & Forearm
+  // 3D Spray Glue Can held at an angle by an anatomically sculpted 3D Hand & Forearm
   this.sprayCan = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.64 });
-  const skinShadeMat = new THREE.MeshStandardMaterial({ color: 0xe3ad82, roughness: 0.68 });
-  const nailMat = new THREE.MeshStandardMaterial({ color: 0xf9dfd0, roughness: 0.35 });
-  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-  const cuffMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
-
-  // Helper to build a rounded finger segment with knuckle joint and optional fingernail
-  const makeFinger = (segLens, radii, curls, withNail = true) => {
-    const root = new THREE.Group();
-    let parent = root;
-    for (let i = 0; i < segLens.length; i++) {
-      const len = segLens[i];
-      const r = radii[i];
-      const joint = new THREE.Group();
-      joint.rotation.z = curls[i] || 0;
-      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(r * 1.04, 12, 10), i === 0 ? skinShadeMat : skinMat);
-      joint.add(knuckle);
-      const seg = new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.94, Math.max(0.008, len - r), 8, 12), skinMat);
-      seg.position.y = len * 0.5;
-      joint.add(seg);
-      if (i === segLens.length - 1) {
-        const tip = new THREE.Mesh(new THREE.SphereGeometry(r * 0.92, 12, 10), skinMat);
-        tip.position.y = len;
-        joint.add(tip);
-        if (withNail) {
-          const nail = new THREE.Mesh(new THREE.BoxGeometry(r * 1.15, r * 1.25, r * 0.35), nailMat);
-          nail.position.set(0, len - r * 0.15, r * 0.72);
-          joint.add(nail);
-        }
-      }
-      const nextAnchor = new THREE.Group();
-      nextAnchor.position.y = len;
-      joint.add(nextAnchor);
-      parent.add(joint);
-      parent = nextAnchor;
-    }
-    return root;
-  };
 
   // Tilted can assembly (~42 deg angled toward platen)
   const canTilt = new THREE.Group();
   canTilt.rotation.set(0.52, 0, 0.36);
 
+  const canAlumMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf1f5f9,
+    emissive: 0xdbe3ec,
+    emissiveIntensity: 0.14,
+    metalness: 0.28,
+    roughness: 0.2,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.14,
+  });
   const canBody = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.085, 0.085, 0.38, 24),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.32 })
+    new THREE.CylinderGeometry(0.085, 0.085, 0.38, 28),
+    canAlumMat
   );
   const canLabel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0865, 0.0865, 0.2, 24),
+    new THREE.CylinderGeometry(0.0865, 0.0865, 0.2, 28),
     new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
   );
   const canStripe = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0872, 0.0872, 0.055, 24),
+    new THREE.CylinderGeometry(0.0872, 0.0872, 0.055, 28),
     new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 })
   );
   canStripe.position.y = 0.04;
   const canRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.083, 0.007, 10, 24),
-    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.82, roughness: 0.22 })
+    new THREE.TorusGeometry(0.083, 0.007, 10, 28),
+    canAlumMat
   );
   canRim.rotation.x = Math.PI / 2;
   canRim.position.y = 0.19;
   const canShoulder = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.04, 0.084, 0.068, 24),
-    new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.78, roughness: 0.22 })
+    new THREE.CylinderGeometry(0.04, 0.084, 0.068, 28),
+    canAlumMat
   );
   canShoulder.position.y = 0.222;
   const valveCollar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.042, 0.022, 18),
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 })
+    new THREE.CylinderGeometry(0.036, 0.042, 0.022, 20),
+    canAlumMat
   );
   valveCollar.position.y = 0.258;
 
@@ -247,61 +464,10 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   this.sprayNozzleBtn.add(nozzleCap, nozzleOrifice);
   canTilt.add(canBody, canLabel, canStripe, canRim, canShoulder, valveCollar, this.sprayNozzleBtn);
 
-  // Sculpted 3D Hand gripping the spray can naturally
-  const handGroup = new THREE.Group();
-  const palmCore = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14), skinMat);
-  palmCore.scale.set(0.82, 1.05, 0.72);
-  palmCore.position.set(0.105, 0.055, 0.028);
-  const palmBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.095, 10, 14), skinMat);
-  palmBack.scale.set(0.9, 1.0, 0.78);
-  palmBack.position.set(0.13, 0.045, 0.04);
-  palmBack.rotation.z = -0.18;
-  const thenarPad = new THREE.Mesh(new THREE.SphereGeometry(0.056, 14, 12), skinShadeMat);
-  thenarPad.scale.set(1.0, 1.15, 0.85);
-  thenarPad.position.set(0.058, 0.025, 0.078);
-  handGroup.add(palmCore, palmBack, thenarPad);
-
-  // Articulated Index Finger arched over top of nozzle cap (depresses when spraying!)
-  this.sprayIndexFinger = new THREE.Group();
-  this.sprayIndexFinger.position.set(0.105, 0.148, 0.01);
-  const indexRoot = makeFinger([0.072, 0.054, 0.044], [0.021, 0.0185, 0.0165], [0.34, 0.92, 0.42], true);
-  indexRoot.rotation.set(0.08, 0.15, 0.18);
-  this.sprayIndexFinger.add(indexRoot);
-  handGroup.add(this.sprayIndexFinger);
-
-  // Thumb wrapping along front-left of can body
-  const thumbFinger = makeFinger([0.058, 0.048], [0.024, 0.021], [0.32, 0.48], true);
-  thumbFinger.position.set(0.048, 0.032, 0.092);
-  thumbFinger.rotation.set(-0.22, -1.25, 0.65);
-  handGroup.add(thumbFinger);
-
-  // Middle, Ring, and Pinky fingers wrapping smoothly around the cylindrical body
-  const wrapSpecs = [
-    { y: 0.068, z: -0.028, lens: [0.072, 0.054, 0.042], rads: [0.02, 0.018, 0.016] },
-    { y: 0.012, z: -0.032, lens: [0.068, 0.05, 0.04], rads: [0.019, 0.017, 0.015] },
-    { y: -0.042, z: -0.026, lens: [0.056, 0.042, 0.034], rads: [0.017, 0.015, 0.0135] },
-  ];
-  for (const sp of wrapSpecs) {
-    const f = makeFinger(sp.lens, sp.rads, [0.85, 0.95, 0.65], true);
-    f.position.set(0.092, sp.y, sp.z);
-    f.rotation.set(-0.18, 1.38, 0.12);
-    handGroup.add(f);
-  }
-
-  // Seamless Wrist -> Forearm -> Cuffed Workshop Sleeve
-  const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.058, 14, 12), skinMat);
-  wristJoint.position.set(0.165, 0.01, 0.065);
-  const wristArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.18, 10, 14), skinMat);
-  wristArm.position.set(0.275, -0.015, 0.125);
-  wristArm.rotation.set(0.32, 0, -Math.PI / 2.15);
-  const sleeveCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.078, 0.065, 16), cuffMat);
-  sleeveCuff.position.set(0.37, -0.035, 0.175);
-  sleeveCuff.rotation.set(0.32, 0, -Math.PI / 2.15);
-  const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.098, 0.56, 16), sleeveMat);
-  forearm.position.set(0.62, -0.075, 0.31);
-  forearm.rotation.set(0.32, 0, -Math.PI / 2.15);
-  handGroup.add(wristJoint, wristArm, sleeveCuff, forearm);
-  canTilt.add(handGroup);
+  // Anatomically sculpted continuous-mesh 3D Hand gripping the spray can
+  const builtSprayHand = createSprayCanHand();
+  this.sprayIndexFinger = builtSprayHand.sprayIndexFinger;
+  canTilt.add(builtSprayHand.handGroup);
 
   this.sprayCan.add(canTilt);
 
@@ -410,51 +576,36 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   this.squeegee.visible = false;
   group.add(this.squeegee);
 
-  this.spatula = new THREE.Group();
-  const spHandle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.028, 0.028, 0.32, 10),
-    new THREE.MeshStandardMaterial({ color: 0xe76f51, roughness: 0.5 })
-  );
-  spHandle.rotation.x = Math.PI / 2;
-  spHandle.position.z = 0.2;
-  const spBlade = new THREE.Mesh(
-    new THREE.BoxGeometry(0.15, 0.015, 0.24),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 })
-  );
-  // Thick scoop of ink sitting on the spatula blade tip!
-  this.spatulaInkBlob = new THREE.Mesh(
-    new THREE.SphereGeometry(0.068, 14, 12),
-    new THREE.MeshStandardMaterial({ color: 0x1d3557, roughness: 0.22 })
-  );
-  this.spatulaInkBlob.scale.set(1.15, 0.55, 1.1);
-  this.spatulaInkBlob.position.set(0, 0.032, -0.05);
-  this.spatulaInkBlob.visible = false;
-  this.spatula.add(spHandle, spBlade, this.spatulaInkBlob);
+  // Realistic stainless fan-blade spatula with rosewood handle, rivets & glossy ink scoop
+  const builtSpatula = createRealisticSpatula({ withInkBlob: true });
+  this.spatula = builtSpatula.group;
+  this.spatulaInkBlob = builtSpatula.spatulaInkBlob;
   this.spatula.visible = false;
   group.add(this.spatula);
 
   this.inkBead = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.045, 0.045, 1.1, 12),
-    new THREE.MeshStandardMaterial({ color: 0x1d3557, roughness: 0.22 })
+    new THREE.CylinderGeometry(0.045, 0.045, 1.1, 16),
+    createLiquidInkMaterial(0x1d3557)
   );
   this.inkBead.rotation.z = Math.PI / 2;
   this.inkBead.position.set(0, 1.44, 0.62);
   this.inkBead.visible = false;
   group.add(this.inkBead);
 
-  // 10 segmented thick glossy ink mounds along the top edge of the design (built up by spatula!)
+  // Continuous sculpted viscous liquid-paste ink ribbon along the top edge of the design (spread dynamically by spatula!)
   this.inkBeadSegmentsGroup = new THREE.Group();
-  this.inkBeadSegmentsGroup.position.set(0, 1.44, 0.62);
-  this.inkBeadSegments = [];
-  this.inkSegmentMat = new THREE.MeshStandardMaterial({ color: 0x1d3557, roughness: 0.2 });
-  for (let i = 0; i < 10; i++) {
-    const seg = new THREE.Mesh(new THREE.SphereGeometry(0.065, 14, 10), this.inkSegmentMat);
-    seg.position.x = -0.52 + (i / 9) * 1.04;
-    seg.scale.set(1.25, 0.68, 0.95);
-    seg.visible = false;
-    this.inkBeadSegmentsGroup.add(seg);
-    this.inkBeadSegments.push(seg);
-  }
+  this.inkBeadSegmentsGroup.position.set(0, 1.412, 0.62);
+  this.inkSegmentMat = createLiquidInkMaterial(0x1d3557, {
+    roughness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    side: THREE.DoubleSide,
+  });
+  this.inkBeadRibbonGeo = createViscousInkBeadGeometry();
+  this.inkBeadRibbonMesh = new THREE.Mesh(this.inkBeadRibbonGeo, this.inkSegmentMat);
+  this.inkBeadRibbonMesh.visible = false;
+  this.inkBeadSegmentsGroup.add(this.inkBeadRibbonMesh);
+  this.inkBeadSegments = [this.inkBeadRibbonMesh];
   group.add(this.inkBeadSegmentsGroup);
 
   // Realistic Wide-Mouth Silkscreen Ink Jar on dedicated LEFT-side ink zone (clear of right-side dryers!)
@@ -475,29 +626,40 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   inkStandLeg.position.set(0, -0.71, 0);
   this.activeInkJar.add(inkStandTop, inkStandLeg);
 
-  // Inner thick ink volume
+  // Inner thick glossy liquid/paste ink volume
   this.activeInkJarBody = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.185, 0.185, 0.25, 24),
-    new THREE.MeshStandardMaterial({ color: 0x1d3557, roughness: 0.2 })
+    new THREE.CylinderGeometry(0.185, 0.185, 0.25, 28),
+    createLiquidInkMaterial(0x1d3557)
   );
   this.activeInkJarBody.position.y = -0.025;
   this.activeInkJar.add(this.activeInkJarBody);
 
-  // Glossy swirling ink top surface (rotates as spatula stirs!)
+  // 3D mathematically-sculpted swirling liquid ink top surface (rotates as spatula stirs!)
   this.inkSwirlCanvas = this._makeCanvas(256);
   this.inkSwirlTexture = new THREE.CanvasTexture(this.inkSwirlCanvas);
   this.inkSwirlTexture.colorSpace = THREE.SRGBColorSpace;
   this.inkSurfaceMesh = new THREE.Mesh(
-    new THREE.CircleGeometry(0.184, 28),
-    new THREE.MeshStandardMaterial({
-      map: this.inkSwirlTexture,
-      roughness: 0.12,
-      metalness: 0.15,
-    })
+    createLiquidInkSurfaceGeometry(0.184, 20, 48),
+    createLiquidInkMaterial(0xffffff, { map: this.inkSwirlTexture })
   );
   this.inkSurfaceMesh.rotation.x = -Math.PI / 2;
   this.inkSurfaceMesh.position.y = 0.102;
   this.activeInkJar.add(this.inkSurfaceMesh);
+
+  // Glossy black wide-mouth jar collar rim (like real plastisol ink tubs!)
+  const blackRimMat = new THREE.MeshPhysicalMaterial({
+    color: 0x111318,
+    roughness: 0.2,
+    metalness: 0.12,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+  });
+  const topCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.214, 0.208, 0.068, 32, 1, true), blackRimMat);
+  topCollar.position.y = 0.155;
+  const topLip = new THREE.Mesh(new THREE.TorusGeometry(0.206, 0.014, 12, 32), blackRimMat);
+  topLip.rotation.x = Math.PI / 2;
+  topLip.position.y = 0.188;
+  this.activeInkJar.add(topCollar, topLip);
 
   // Clear plastic outer wide-mouth jar wall & threaded rim
   const clearJarMat = new THREE.MeshPhysicalMaterial({

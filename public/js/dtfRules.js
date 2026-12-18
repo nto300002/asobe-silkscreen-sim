@@ -1,0 +1,578 @@
+/**
+ * DTF (Direct to Film) Print — Pure Rules, Orders & Full-Color Artwork Module.
+ * Isolated for DEV Test Mode (NOT exposed on the production title screen).
+ *
+ * Compatible with public/js/scoring.js (computeFinalAssessment) so all 5-axis
+ * score weights (20/15/25/25/15) and strictness rules stay 100% consistent.
+ */
+import { computeFinalAssessment } from "./scoring.js";
+
+export const DTF_ROLL_WIDTH_CM = 60;
+export const DTF_ROLL_MARGIN_CM = 1;
+export const DTF_EFFECTIVE_WIDTH_CM = DTF_ROLL_WIDTH_CM - DTF_ROLL_MARGIN_CM * 2; // 58cm
+export const DTF_PART_GAP_CM = 1;
+export const DTF_ROLL_MAX_LENGTH_CM = 200;
+
+/**
+ * 3 DTF-only test orders (selectable ONLY inside local DEV Test Mode).
+ * Kept separate from production ORDERS in orders.js so production is unaffected.
+ */
+export const DTF_DEV_ORDERS = [
+  {
+    id: "order-dtf-photo",
+    printMethod: "dtf",
+    isFullColor: true,
+    title: "フォトグラファー個展のフルカラーTシャツ",
+    clientName: "写真家・白石ミナ",
+    clientAvatar: "📷",
+    designId: "dtf_photo",
+    garmentType: "tshirt",
+    garmentLabel: "綿Tシャツ（5.6oz・白）",
+    garmentColor: "#f8fafc",
+    packingMethod: "pack",
+    packingLabel: "OPP袋詰め → 納品用段ボール梱包",
+    thickness: "standard",
+    thicknessLabel: "標準（5.6oz綿）",
+    inkType: "dtf",
+    inkTypeLabel: "DTF（フルカラー＋白）",
+    inkColor: "#38bdf8",
+    inkName: "フルカラーCMYK＋白下地",
+    quantity: 8,
+    idealQuote: 26400,
+    maxBudget: 31500,
+    materialCost: 7200,
+    gangSheetParts: [
+      { id: "p1", label: "写真A-1", w: 22, h: 28, color: "#38bdf8" },
+      { id: "p2", label: "写真A-2", w: 22, h: 28, color: "#0ea5e9" },
+      { id: "p3", label: "写真B-1", w: 22, h: 28, color: "#f59e0b" },
+      { id: "p4", label: "写真B-2", w: 22, h: 28, color: "#fb923c" },
+      { id: "p5", label: "写真C-1", w: 22, h: 28, color: "#a855f7" },
+      { id: "p6", label: "写真C-2", w: 22, h: 28, color: "#ec4899" },
+    ],
+    dtfSpec: {
+      recommendedWhite: 70,
+      requireChalk: true,
+      cureTemp: 130,
+      cureSec: 75,
+      pressTemp: 155,
+      pressSec: 15,
+      sublimationBleedTemp: null,
+      peelType: "cold",
+      secondPressRecommended: false,
+      clientBrief:
+        "個展の物販用に、夕暮れの海を撮影したフルカラー写真Tシャツを8枚作りたいです。小ロットなので版代のかからないDTFプリントでお願いできますか？",
+    },
+  },
+  {
+    id: "order-dtf-grad",
+    printMethod: "dtf",
+    isFullColor: true,
+    title: "音楽フェス限定・ネオングラデパーカー",
+    clientName: "NEON PULSE 運営",
+    clientAvatar: "🎧",
+    designId: "dtf_grad",
+    garmentType: "tshirt",
+    garmentLabel: "裏起毛パーカー（10oz・黒）",
+    garmentColor: "#18181b",
+    packingMethod: "hanger",
+    packingLabel: "ハンガー掛け納品（厚手衣類）",
+    thickness: "thick",
+    thicknessLabel: "厚手（10oz裏起毛・黒）",
+    inkType: "dtf",
+    inkTypeLabel: "DTF（濃色白下地＋2度プレス）",
+    inkColor: "#e879f9",
+    inkName: "ネオンCMYK＋濃色白下地100%",
+    quantity: 10,
+    idealQuote: 48000,
+    maxBudget: 56000,
+    materialCost: 16500,
+    gangSheetParts: [
+      { id: "g1", label: "背中大判1", w: 28, h: 34, color: "#e879f9" },
+      { id: "g2", label: "背中大判2", w: 28, h: 34, color: "#c084fc" },
+      { id: "g3", label: "背中大判3", w: 28, h: 34, color: "#a855f7" },
+      { id: "g4", label: "左胸1", w: 12, h: 12, color: "#22d3ee" },
+      { id: "g5", label: "左胸2", w: 12, h: 12, color: "#06b6d4" },
+      { id: "g6", label: "左胸3", w: 12, h: 12, color: "#38bdf8" },
+      { id: "g7", label: "左胸4", w: 12, h: 12, color: "#f472b6" },
+      { id: "g8", label: "左胸5", w: 12, h: 12, color: "#fb7185" },
+    ],
+    dtfSpec: {
+      recommendedWhite: 100,
+      requireChalk: true,
+      cureTemp: 135,
+      cureSec: 80,
+      pressTemp: 160,
+      pressSec: 15,
+      sublimationBleedTemp: null,
+      peelType: "cold",
+      secondPressRecommended: true,
+      clientBrief:
+        "黒の裏起毛パーカーにネオングラデーションの背中大判＋左胸ロゴを10枚入れたいです。黒地に負けない発色と、洗濯に強いマットな仕上げをお願いします！",
+    },
+  },
+  {
+    id: "order-dtf-poly",
+    printMethod: "dtf",
+    isFullColor: true,
+    title: "フットサルチームのドライユニフォーム",
+    clientName: "FCアソベ・主将",
+    clientAvatar: "⚽",
+    designId: "dtf_poly",
+    garmentType: "tshirt",
+    garmentLabel: "ドライポリエステルT（濃紺）",
+    garmentColor: "#1e293b",
+    packingMethod: "pack",
+    packingLabel: "OPP袋詰め → 納品用段ボール梱包",
+    thickness: "thin",
+    thicknessLabel: "薄手（ポリエステル100%・濃紺）",
+    inkType: "dtf",
+    inkTypeLabel: "DTF（低温プレス・昇華ブリード対策）",
+    inkColor: "#facc15",
+    inkName: "チームエンブレム＋白下地100%",
+    quantity: 8,
+    idealQuote: 28800,
+    maxBudget: 34000,
+    materialCost: 8800,
+    gangSheetParts: [
+      { id: "u1", label: "背番号1", w: 22, h: 26, color: "#facc15" },
+      { id: "u2", label: "背番号2", w: 22, h: 26, color: "#eab308" },
+      { id: "u3", label: "背番号3", w: 22, h: 26, color: "#38bdf8" },
+      { id: "u4", label: "背番号4", w: 22, h: 26, color: "#60a5fa" },
+      { id: "u5", label: "胸章1", w: 12, h: 14, color: "#34d399" },
+      { id: "u6", label: "胸章2", w: 12, h: 14, color: "#10b981" },
+      { id: "u7", label: "胸章3", w: 12, h: 14, color: "#f97316" },
+      { id: "u8", label: "胸章4", w: 12, h: 14, color: "#fb923c" },
+    ],
+    dtfSpec: {
+      recommendedWhite: 100,
+      requireChalk: true,
+      cureTemp: 125,
+      cureSec: 70,
+      pressTemp: 135,
+      pressSec: 12,
+      sublimationBleedTemp: 150,
+      peelType: "cold",
+      secondPressRecommended: false,
+      clientBrief:
+        "濃紺のポリエステルドライTにフルカラーエンブレムと背番号を8枚入れたいです。高温だと生地の色が白に滲む（昇華ブリード）と聞いたので低温プレスで綺麗にお願いします！",
+    },
+  },
+];
+
+export function isDtfOrder(order) {
+  return Boolean(order && order.printMethod === "dtf");
+}
+
+export function getDtfOrderById(id) {
+  return DTF_DEV_ORDERS.find((o) => o.id === id) || null;
+}
+
+/**
+ * Checks bounds and 1cm cut-margin overlap for placed gang sheet parts.
+ * Each placed part: { id, x, y, w, h, rotated? }
+ */
+export function checkGangSheetOverlap(parts, rollWidth = DTF_ROLL_WIDTH_CM) {
+  const collidingIds = new Set();
+  const outOfBoundsIds = new Set();
+  const minX = DTF_ROLL_MARGIN_CM;
+  const maxX = rollWidth - DTF_ROLL_MARGIN_CM;
+
+  for (const p of parts) {
+    if (
+      !Number.isFinite(p.x) ||
+      !Number.isFinite(p.y) ||
+      p.x < minX ||
+      p.x + p.w > maxX ||
+      p.y < DTF_ROLL_MARGIN_CM ||
+      p.y + p.h > DTF_ROLL_MAX_LENGTH_CM
+    ) {
+      outOfBoundsIds.add(p.id);
+    }
+  }
+
+  for (let i = 0; i < parts.length; i++) {
+    const a = parts[i];
+    for (let j = i + 1; j < parts.length; j++) {
+      const b = parts[j];
+      const overlaps =
+        a.x - DTF_PART_GAP_CM < b.x + b.w &&
+        a.x + a.w + DTF_PART_GAP_CM > b.x &&
+        a.y - DTF_PART_GAP_CM < b.y + b.h &&
+        a.y + a.h + DTF_PART_GAP_CM > b.y;
+      if (overlaps) {
+        collidingIds.add(a.id);
+        collidingIds.add(b.id);
+      }
+    }
+  }
+
+  return {
+    valid: collidingIds.size === 0 && outOfBoundsIds.size === 0,
+    collidingIds: [...collidingIds],
+    outOfBoundsIds: [...outOfBoundsIds],
+  };
+}
+
+/**
+ * Pure yield -> baseScore & filmBonusProfit mapping (AC-05).
+ */
+export function evaluateYieldTier(yieldPct) {
+  const y = Number.isFinite(Number(yieldPct)) ? Math.max(0, Math.min(100, Math.round(Number(yieldPct)))) : 0;
+  if (y >= 75) {
+    return { yieldPct: y, baseScore: 100, filmBonusProfit: 1500, tierLabel: "S級歩留まり（フィルム節約！）" };
+  }
+  if (y >= 60) {
+    const baseScore = Math.round(85 + ((y - 60) / 14) * 14);
+    return { yieldPct: y, baseScore, filmBonusProfit: 0, tierLabel: "標準歩留まり" };
+  }
+  if (y >= 45) {
+    const baseScore = Math.round(65 + ((y - 45) / 14) * 19);
+    return { yieldPct: y, baseScore, filmBonusProfit: -800, tierLabel: "やや余白過多（資材ロス）" };
+  }
+  return { yieldPct: y, baseScore: 50, filmBonusProfit: -1800, tierLabel: "歩留まり低下（フィルム無駄）" };
+}
+
+/**
+ * Evaluates STEP 2 Gang Sheet Nesting + RIP settings (AC-04, AC-05, AC-06).
+ */
+export function evaluateGangSheetLayout(
+  parts,
+  { rollWidth = DTF_ROLL_WIDTH_CM, mirrorOn = false, whiteUnderbase = 70, chokeOn = false, order } = {}
+) {
+  const overlap = checkGangSheetOverlap(parts, rollWidth);
+  const totalPartArea = parts.reduce((acc, p) => acc + (Number(p.w) || 0) * (Number(p.h) || 0), 0);
+  const maxY = parts.reduce((acc, p) => Math.max(acc, (Number(p.y) || 0) + (Number(p.h) || 0)), 0);
+  const usedLengthCm = Math.max(10, Math.round(maxY + DTF_ROLL_MARGIN_CM));
+  const effWidth = Math.max(1, rollWidth - DTF_ROLL_MARGIN_CM * 2);
+  const rawYield = totalPartArea > 0 ? Math.round((totalPartArea / (effWidth * usedLengthCm)) * 100) : 0;
+  const tier = evaluateYieldTier(rawYield);
+
+  let penalty = 0;
+  const issues = [];
+  const recWhite = order?.dtfSpec?.recommendedWhite ?? 70;
+
+  if (!mirrorOn) {
+    penalty += 35;
+    issues.push("左右反転（ミラー）OFF：鏡文字で転写 (-35点)");
+  }
+  if (Number(whiteUnderbase) < recWhite) {
+    penalty += 15;
+    issues.push(`白下地不足（推奨${recWhite}%に対し${whiteUnderbase}%）：発色沈み (-15点)`);
+  }
+  if (!chokeOn) {
+    penalty += 10;
+    issues.push("白チョークOFF：デザイン縁に白い縁取りはみ出し (-10点)");
+  }
+
+  const vectorScore = Math.max(0, Math.min(100, tier.baseScore - penalty));
+  return {
+    valid: overlap.valid && parts.length > 0,
+    overlap,
+    usedLengthCm,
+    yieldPct: tier.yieldPct,
+    tierLabel: tier.tierLabel,
+    baseScore: tier.baseScore,
+    filmBonusProfit: tier.filmBonusProfit,
+    penalty,
+    issues,
+    vectorScore,
+  };
+}
+
+/**
+ * Generates a rough auto-placement (yield ~55-60%) for Normal Mode helper button.
+ * Hidden in Artisan Mode per AC-12.
+ */
+export function buildAutoRoughLayout(rawParts, rollWidth = DTF_ROLL_WIDTH_CM) {
+  const placed = [];
+  let cursorX = DTF_ROLL_MARGIN_CM + 2;
+  let cursorY = DTF_ROLL_MARGIN_CM + 2;
+  let rowHeight = 0;
+  const maxX = rollWidth - DTF_ROLL_MARGIN_CM;
+
+  for (const p of rawParts) {
+    if (cursorX + p.w > maxX) {
+      cursorX = DTF_ROLL_MARGIN_CM + 2;
+      cursorY += rowHeight + 4; // intentionally looser spacing than manual optimal
+      rowHeight = 0;
+    }
+    placed.push({ ...p, x: cursorX, y: cursorY, rotated: false });
+    cursorX += p.w + 4;
+    rowHeight = Math.max(rowHeight, p.h);
+  }
+  return placed;
+}
+
+/**
+ * Evaluates STEP 3-5: Printer Prep + Powder + Cure Oven (AC-07).
+ */
+export function evaluateDtfPrintPrep({
+  whiteStirred = true,
+  nozzleClogged = false,
+  powderPct = 100,
+  shakeCleaned = true,
+  cureTemp = 130,
+  cureSec = 75,
+  order,
+} = {}) {
+  let score = 100;
+  const issues = [];
+  const spec = order?.dtfSpec || { cureTemp: 130, cureSec: 75 };
+
+  if (!whiteStirred) {
+    score -= 15;
+    issues.push("白インク攪拌未実施：白下地ムラ (-15点)");
+  }
+  if (nozzleClogged) {
+    score -= 20;
+    issues.push("ノズル欠け放置：プリント全面に横スジ (-20点)");
+  }
+  if (powderPct < 100) {
+    score -= 20;
+    issues.push("ホットメルトパウダー塗布不足：定着不良 (-20点)");
+  }
+  if (!shakeCleaned) {
+    score -= 15;
+    issues.push("余分なパウダー落とし忘れ：余白に糊跡 (-15点)");
+  }
+
+  const tDiff = Number(cureTemp) - spec.cureTemp;
+  const sDiff = Number(cureSec) - spec.cureSec;
+  if (tDiff < -10 || sDiff < -15) {
+    score -= 20;
+    issues.push(`キュア不足（${cureTemp}℃/${cureSec}秒）：生焼け定着不良 (-20点)`);
+  } else if (tDiff > 10 || sDiff > 15) {
+    score -= 15;
+    issues.push(`キュア過熱（${cureTemp}℃/${cureSec}秒）：フィルム波打ち・変色 (-15点)`);
+  }
+
+  return {
+    plateScore: Math.max(0, Math.min(100, score)),
+    issues,
+  };
+}
+
+/**
+ * Evaluates STEP 6: Heat Press + Cold Peel + 2nd Press (AC-08, AC-09, AC-10).
+ */
+export function evaluateDtfPressPeel({
+  preheated = true,
+  pressTemp = 155,
+  pressSec = 15,
+  peelTemp = 40,
+  secondPressDone = false,
+  secondPressTemp = null,
+  order,
+} = {}) {
+  let score = 100;
+  const issues = [];
+  const spec = order?.dtfSpec || {
+    pressTemp: 155,
+    pressSec: 15,
+    sublimationBleedTemp: null,
+    secondPressRecommended: false,
+  };
+
+  let sublimationBleed = false;
+  let earlyPeelTear = false;
+
+  if (!preheated) {
+    score -= 8;
+    issues.push("予熱空プレス省略：生地の湿気・シワ残り (-8点)");
+  }
+
+  const bleedLimit = spec.sublimationBleedTemp;
+  const mainTemp = Number(pressTemp);
+  if (typeof bleedLimit === "number" && mainTemp >= bleedLimit) {
+    sublimationBleed = true;
+    score -= 25;
+    issues.push(`ポリ生地高温プレス（${mainTemp}℃ >= ${bleedLimit}℃）：昇華ブリード発生 (-25点)`);
+  } else if (Math.abs(mainTemp - spec.pressTemp) > 15 || Math.abs(Number(pressSec) - spec.pressSec) > 5) {
+    score -= 15;
+    issues.push(`プレス温度/時間乖離（${mainTemp}℃/${pressSec}秒）：定着ムラ (-15点)`);
+  }
+
+  const pTemp = Number(peelTemp);
+  if (pTemp >= 55) {
+    earlyPeelTear = true;
+    score -= 25;
+    issues.push(`早剥がし（${Math.round(pTemp)}℃ >= 55℃）：インク欠け発生 (-25点)`);
+  } else if (pTemp > 45) {
+    score -= 8;
+    issues.push(`冷却不足ピール（${Math.round(pTemp)}℃）：微細フチ浮き (-8点)`);
+  }
+
+  if (spec.secondPressRecommended && !secondPressDone) {
+    score -= 10;
+    issues.push("仕上げ2度プレス未実施：耐久・マット感不足 (-10点)");
+  } else if (secondPressDone) {
+    const sTemp = Number(secondPressTemp ?? mainTemp);
+    if (typeof bleedLimit === "number" && sTemp >= bleedLimit && !sublimationBleed) {
+      sublimationBleed = true;
+      score -= 25;
+      issues.push(`2度プレス高温（${sTemp}℃ >= ${bleedLimit}℃）：昇華ブリード発生 (-25点)`);
+    } else if (!spec.secondPressRecommended) {
+      score = Math.min(100, score + 5);
+    }
+  }
+
+  return {
+    printScore: Math.max(0, Math.min(100, score)),
+    sublimationBleed,
+    earlyPeelTear,
+    issues,
+  };
+}
+
+/**
+ * Evaluates STEP 7: DTF Cleanup & Maintenance.
+ */
+export function evaluateDtfCleanup({ packed = true, powderRecovered = true, headCapped = true } = {}) {
+  let score = 100;
+  const issues = [];
+  if (!packed) {
+    score -= 40;
+    issues.push("納品梱包未完了 (-40点)");
+  }
+  if (!powderRecovered) {
+    score -= 30;
+    issues.push("余剰パウダー回収漏れ (-30点)");
+  }
+  if (!headCapped) {
+    score -= 30;
+    issues.push("ヘッドキャッピング忘れ：ノズル乾燥リスク (-30点)");
+  }
+  return { cleanupScore: Math.max(0, Math.min(100, score)), issues };
+}
+
+/**
+ * Computes final DTF assessment using shared scoring.js (100% consistent with silkscreen).
+ */
+export function computeDtfFinalScore({
+  quoteScore,
+  vectorScore,
+  plateScore,
+  printScore,
+  cleanupScore,
+  quoteStrictness = 1,
+}) {
+  return computeFinalAssessment({
+    quoteScore,
+    vectorScore,
+    plateScore,
+    printScore,
+    cleanupScore,
+    quoteStrictness,
+  });
+}
+
+/**
+ * Renders full-color DTF artwork onto a 2D canvas without touching artwork.js.
+ * Reflects mirror-off error, sublimation bleed tint, and early-peel tear visually.
+ */
+export function drawDtfFullColorArtwork(ctx, designId, size = 512, opts = {}) {
+  const { mirrored = true, bleed = false, tear = false, nozzleStreaks = false } = opts;
+  ctx.save();
+  ctx.clearRect(0, 0, size, size);
+
+  if (!mirrored) {
+    // Mirroring forgotten -> printed reversed on garment!
+    ctx.translate(size, 0);
+    ctx.scale(-1, 1);
+  }
+
+  const pad = size * 0.12;
+  const w = size - pad * 2;
+  const h = size - pad * 2;
+
+  if (designId === "dtf_photo") {
+    // Sunset ocean photograph motif
+    const grad = ctx.createLinearGradient(0, pad, 0, pad + h);
+    grad.addColorStop(0, "#1e1b4b");
+    grad.addColorStop(0.45, "#f97316");
+    grad.addColorStop(0.68, "#fde047");
+    grad.addColorStop(0.7, "#0369a1");
+    grad.addColorStop(1, "#0f172a");
+    ctx.fillStyle = grad;
+    ctx.fillRect(pad, pad, w, h);
+
+    // Sun
+    ctx.beginPath();
+    ctx.arc(size * 0.5, pad + h * 0.56, size * 0.11, 0, Math.PI * 2);
+    ctx.fillStyle = "#fffbeb";
+    ctx.fill();
+
+    // Horizon waves
+    ctx.fillStyle = "rgba(254, 240, 138, 0.55)";
+    for (let i = 0; i < 6; i++) {
+      ctx.fillRect(size * 0.36 + i * 8, pad + h * 0.72 + i * 14, size * 0.28 - i * 16, 4);
+    }
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `700 ${Math.round(size * 0.055)}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText("TWILIGHT SEA 2026", size * 0.5, pad + h * 0.92);
+  } else if (designId === "dtf_grad") {
+    // Neon festival gradient motif
+    const grad = ctx.createLinearGradient(pad, pad, pad + w, pad + h);
+    grad.addColorStop(0, "#22d3ee");
+    grad.addColorStop(0.5, "#e879f9");
+    grad.addColorStop(1, "#f97316");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(size * 0.5, size * 0.45, size * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soundwave bars
+    ctx.fillStyle = "#09090b";
+    for (let i = -3; i <= 3; i++) {
+      const bh = (4 - Math.abs(i)) * size * 0.055;
+      ctx.fillRect(size * 0.5 + i * size * 0.055 - 8, size * 0.45 - bh / 2, 16, bh);
+    }
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = `900 ${Math.round(size * 0.075)}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText("NEON PULSE", size * 0.5, size * 0.85);
+  } else {
+    // Futsal team emblem (dtf_poly)
+    ctx.fillStyle = "#facc15";
+    ctx.beginPath();
+    ctx.moveTo(size * 0.5, pad);
+    ctx.lineTo(pad + w * 0.88, pad + h * 0.22);
+    ctx.lineTo(pad + w * 0.76, pad + h * 0.76);
+    ctx.lineTo(size * 0.5, pad + h);
+    ctx.lineTo(pad + w * 0.24, pad + h * 0.76);
+    ctx.lineTo(pad + w * 0.12, pad + h * 0.22);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `900 ${Math.round(size * 0.18)}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText("10", size * 0.5, size * 0.55);
+    ctx.font = `800 ${Math.round(size * 0.065)}px sans-serif`;
+    ctx.fillText("FC ASOBE", size * 0.5, size * 0.72);
+  }
+
+  if (bleed) {
+    ctx.fillStyle = "rgba(30, 41, 59, 0.52)";
+    ctx.fillRect(pad, pad, w, h);
+  }
+  if (nozzleStreaks) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
+    for (let y = pad + 18; y < pad + h; y += 26) {
+      ctx.fillRect(pad, y, w, 4);
+    }
+  }
+  if (tear) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+    ctx.beginPath();
+    ctx.moveTo(pad + w * 0.55, pad + h * 0.15);
+    ctx.lineTo(pad + w * 0.9, pad + h * 0.45);
+    ctx.lineTo(pad + w * 0.65, pad + h * 0.62);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}

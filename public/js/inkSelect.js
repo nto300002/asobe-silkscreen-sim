@@ -133,24 +133,32 @@ export function renderHandInkPaletteUI({ handInkPalette, titleOverlay, game, stu
 
   handInkPalette.classList.remove("hidden");
   handInkPalette.innerHTML = `
-    <div class="hip-head">
-      <div class="hip-thumb-hole" title="パレット指穴"></div>
-      <div class="hip-tabs">
-        <button class="hip-tab ${game.inkMode === "preset" ? "active" : ""}" id="hip-preset" type="button">🎨 既製色を取る</button>
-        ${allowMix ? `<button class="hip-tab ${game.inkMode === "mix" ? "active" : ""}" id="hip-mix" type="button">🧪 複数色を混ぜる</button>` : ""}
+    ${
+      allowMix
+        ? `
+      <div class="hip-head">
+        <div class="hip-thumb-hole" title="パレット指穴"></div>
+        <div class="hip-tabs">
+          <button class="hip-tab ${game.inkMode === "preset" ? "active" : ""}" id="hip-preset" type="button">🎨 既製色を取る</button>
+          <button class="hip-tab ${game.inkMode === "mix" ? "active" : ""}" id="hip-mix" type="button">🧪 複数色を混ぜる</button>
+        </div>
       </div>
-    </div>
+    `
+        : ""
+    }
     <div class="hip-wells" id="hip-wells"></div>
     ${
       o.inkType === "oil"
         ? `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 2px 2px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;">
-        <span style="color:#fde68a;font-weight:700;white-space:nowrap;">厚塗り度（${o.thicknessLabel}）:</span>
-        <div style="display:flex;gap:4px;">
-          ${OIL_THICKNESS_OPTIONS.map(
-            (opt) =>
-              `<button class="btn ${currentThickId === opt.id ? "btn-primary" : "btn-ghost"} btn-sm hip-thick-btn" data-thick="${opt.id}" type="button" style="padding:3px 7px;font-size:10.5px;">${opt.label.split("（")[0]}</button>`
-          ).join("")}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 11px;border-radius:12px;background:rgba(24,24,32,0.88);border:1px solid rgba(255,255,255,0.14);font-size:11.5px;">
+        <span style="color:#f8fafc;font-weight:700;white-space:nowrap;">厚塗り度 <span style="color:#cbd5e1;font-weight:600;">(${o.thicknessLabel})</span></span>
+        <div style="display:flex;gap:5px;">
+          ${OIL_THICKNESS_OPTIONS.map((opt) => {
+            const active = currentThickId === opt.id;
+            return `<button class="btn ${active ? "btn-primary" : ""} btn-sm hip-thick-btn" data-thick="${opt.id}" type="button" style="padding:4px 9px;font-size:11px;font-weight:700;${
+              active ? "" : "background:#334155;color:#f1f5f9;border:1px solid rgba(148,163,184,0.5);"
+            }">${opt.label.split("（")[0]}</button>`;
+          }).join("")}
         </div>
       </div>
     `
@@ -229,10 +237,16 @@ export function renderPanelInkSelectUI({
     }</p>
 
     <div class="card-box">
-      <div style="display:grid;grid-template-columns:${allowMix ? "1fr 1fr" : "1fr"};gap:6px;">
-        <button class="btn ${game.inkMode === "preset" ? "btn-primary" : "btn-ghost"}" id="btn-ink-preset" type="button">既製色を取る</button>
-        ${allowMix ? `<button class="btn ${game.inkMode === "mix" ? "btn-primary" : "btn-ghost"}" id="btn-ink-mix" type="button">複数色を混ぜる</button>` : ""}
-      </div>
+      ${
+        allowMix
+          ? `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <button class="btn ${game.inkMode === "preset" ? "btn-primary" : "btn-ghost"}" id="btn-ink-preset" type="button">既製色を取る</button>
+          <button class="btn ${game.inkMode === "mix" ? "btn-primary" : "btn-ghost"}" id="btn-ink-mix" type="button">複数色を混ぜる</button>
+        </div>
+      `
+          : ""
+      }
       <div id="ink-picker-area"></div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);font-size:12px;">
         <span style="display:flex;align-items:center;gap:6px;">目標 <i style="display:inline-block;width:16px;height:16px;border-radius:4px;background:${o.inkColor};border:1px solid #fff;"></i></span>

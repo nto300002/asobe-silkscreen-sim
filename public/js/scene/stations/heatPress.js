@@ -3,6 +3,8 @@
  * Modeled from user reference (Left = Closed, Right = Open)
  * Placed at x = 5.6, y = 0, z = 5.2 (clear of Stand Flash Dryer & Conveyor camera)
  */
+import { createHeatPressCarryHands } from "../props/sprayHand.js";
+
 export function createHeatPressStation(THREE, { garmentTexture, makeRectCanvas }) {
   const group = new THREE.Group();
   group.position.set(5.6, 0, 5.2);
@@ -169,8 +171,47 @@ export function createHeatPressStation(THREE, { garmentTexture, makeRectCanvas }
   const gripBar = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.34, 16), rubberGripMat);
   gripBar.rotation.z = Math.PI / 2;
   gripBar.position.set(0, 0.24, 1.18);
+  gripBar.userData.heatPressPart = "lever";
   heatPressPivot.add(gripBar);
+
+  // Vivid amber highlight collar on the lever grip so player immediately sees where to grab & pull down
+  const leverGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const leverGlowRing = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.36, 16, 1, true), leverGlowMat);
+  leverGlowRing.rotation.z = Math.PI / 2;
+  leverGlowRing.position.set(0, 0.24, 1.18);
+  leverGlowRing.userData.heatPressPart = "lever";
+  leverGlowRing.visible = false;
+  heatPressPivot.add(leverGlowRing);
+
+  // Invisible larger hit target around lever grip for easy dragging
+  const leverHitBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.32, 0.42),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  leverHitBox.position.set(0, 0.24, 1.12);
+  leverHitBox.userData.heatPressPart = "lever";
+  heatPressPivot.add(leverHitBox);
   group.add(heatPressPivot);
+
+  // 4b) Hand-carried garment assembly (slides onto red silicone pad before pressing)
+  const heatPressCarryGroup = new THREE.Group();
+  const carryCloth = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.84, 0.78),
+    new THREE.MeshStandardMaterial({ map: garmentTexture, roughness: 0.86, side: THREE.DoubleSide })
+  );
+  carryCloth.rotation.x = -Math.PI / 2;
+  carryCloth.userData.heatPressPart = "carry";
+  heatPressCarryGroup.add(carryCloth);
+
+  // Anatomically sculpted artisan hands carrying the printed garment onto the silicone pad
+  heatPressCarryGroup.add(createHeatPressCarryHands());
+  heatPressCarryGroup.position.set(-0.76, 1.38, 0.74);
+  heatPressCarryGroup.visible = false;
+  group.add(heatPressCarryGroup);
 
   // 5) Rising steam particles
   const heatPressSteam = new THREE.Group();
@@ -196,9 +237,11 @@ export function createHeatPressStation(THREE, { garmentTexture, makeRectCanvas }
     heatPressGarment,
     heatPressPaper,
     heatPressPivot,
+    heatPressCarryGroup,
+    heatPressLeverGlow: leverGlowRing,
     heatPressSteam,
     heatPressSteamPuffs,
     heatPressLight,
-    heatPressState: { closed: false, pressing: false, steam: false },
+    heatPressState: { closed: false, pressing: false, steam: false, carryProgress: null, leverProgress: null },
   };
 }

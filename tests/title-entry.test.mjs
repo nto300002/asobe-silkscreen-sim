@@ -96,6 +96,7 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
     hasNextCuringStepInPass,
     getRecommendedDryerIds,
     getRecommendedDryerId,
+    getRecommendedDryerReason,
     evaluateCuringResult,
     isHandheldDryer,
     evaluateQuote,
@@ -103,7 +104,7 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
     stripModuleLines(curingRulesCode) +
       "\n" +
       stripModuleLines(ordersCode).replace(/^\s*export\s*\{[\s\S]*?\};?\s*$/gm, "") +
-      "\nreturn { ORDERS, INK_PALETTE, DRYER_TYPES, OIL_THICKNESS_OPTIONS, getAvailableDryers, getRecommendedOilThickness, getActiveCuringStep, hasNextCuringStepInPass, getRecommendedDryerIds, getRecommendedDryerId, evaluateCuringResult, isHandheldDryer, evaluateQuote };"
+      "\nreturn { ORDERS, INK_PALETTE, DRYER_TYPES, OIL_THICKNESS_OPTIONS, getAvailableDryers, getRecommendedOilThickness, getActiveCuringStep, hasNextCuringStepInPass, getRecommendedDryerIds, getRecommendedDryerId, getRecommendedDryerReason, evaluateCuringResult, isHandheldDryer, evaluateQuote };"
   )();
 
   class MockStudioScene {
@@ -152,12 +153,14 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
     hasNextCuringStepInPass,
     getRecommendedDryerIds,
     getRecommendedDryerId,
+    getRecommendedDryerReason: () => "推奨理由",
     evaluateCuringResult,
     isHandheldDryer,
     evaluateQuote,
     fetchLeaderboard: async () => ({ leaderboard: [] }),
     submitScore: async () => ({}),
     createBottomProgressGauge: () => ({ show: () => {}, hide: () => {} }),
+    createFlashClockTimer: () => ({ update: () => {}, hide: () => {} }),
     CollectionModelViewer: class {
       showItem() {}
       setActive() {}
@@ -243,6 +246,9 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
   const sceneCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene.js"), "utf8"));
   const heatPressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/heatPress.js"), "utf8"));
   const dryersCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/dryers.js"), "utf8"));
+  const ragCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/rag.js"), "utf8"));
+  const spatulaAndInkCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/spatulaAndInk.js"), "utf8"));
+  const sprayHandCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/sprayHand.js"), "utf8"));
   const rotaryPressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/rotaryPress.js"), "utf8"));
   const conveyorDryerCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/conveyorDryer.js"), "utf8"));
   const packingCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/packing.js"), "utf8"));
@@ -316,7 +322,8 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
       Vector3: Vec3,
       Clock: class { getDelta() { return 0.016; } getElapsedTime() { return 0; } },
       Color: class Color { constructor() {} set() {} getHSL(t) { t.h = 0; t.s = 0; t.l = 0.5; return t; } setHSL() { return this; } clone() { return new Color(); } },
-      Shape: class { moveTo() {} lineTo() {} quadraticCurveTo() {} bezierCurveTo() {} },
+      Shape: class { constructor() { this.holes = []; } moveTo() {} lineTo() {} quadraticCurveTo() {} bezierCurveTo() {} closePath() {} },
+      Path: class { absarc() {} },
       ExtrudeGeometry: class { rotateX() {} translate() {} dispose() {} },
       ShapeGeometry: class { rotateX() {} translate() {} dispose() {} },
       TubeGeometry: class { dispose() {} },
@@ -325,8 +332,9 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
       QuadraticBezierCurve3: class {},
       Fog: class {},
       CanvasTexture: class { constructor() { this.offset = { x: 0, y: 0 }; this.repeat = { set: noop }; } },
-      BufferGeometry: class { setAttribute() {} },
+      BufferGeometry: class { setIndex() {} setAttribute() {} computeVertexNormals() {} },
       BufferAttribute: class {},
+      Float32BufferAttribute: class {},
       SRGBColorSpace: 1, DoubleSide: 2, RepeatWrapping: 3, AdditiveBlending: 4, PCFSoftShadowMap: 5, ACESFilmicToneMapping: 6,
     },
     { get(t, p) { return p in t ? t[p] : class extends Obj3D {}; } }
@@ -346,8 +354,11 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
         [
           tshirtMeshCode,
           garmentDressCode,
+          sprayHandCode,
           heatPressCode,
           dryersCode,
+          ragCode,
+          spatulaAndInkCode,
           rotaryPressCode,
           conveyorDryerCode,
           packingCode,

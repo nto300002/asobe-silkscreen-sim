@@ -11,6 +11,7 @@ import {
   hasNextCuringStepInPass,
   getRecommendedDryerIds,
   getRecommendedDryerId,
+  getRecommendedDryerReason,
   evaluateCuringResult,
   isHandheldDryer,
 } from "../public/js/curingRules.js";
@@ -134,4 +135,16 @@ test("orderRequiresInkMix returns true ONLY when target inkColor is not in INK_P
       `${order.id} uses a preset palette color and should not require mixing`
     );
   }
+});
+
+test("getRecommendedDryerReason returns specific Japanese rationale for each material/ink scenario", () => {
+  const coffee = ORDERS.find((o) => o.id === "order-coffee");
+  const bakery = ORDERS.find((o) => o.id === "order-bakery");
+  const puff = ORDERS.find((o) => o.id === "order-puff");
+  const workwear = ORDERS.find((o) => o.id === "order-workwear");
+
+  assert.match(getRecommendedDryerReason({ order: coffee }), /フラッシュ/);
+  assert.match(getRecommendedDryerReason({ order: bakery }), /ドライヤー/);
+  assert.match(getRecommendedDryerReason({ order: puff }), /低速 165℃/);
+  assert.match(getRecommendedDryerReason({ order: workwear, pass: 1, stepIndex: 1 }), /熱と圧力/);
 });

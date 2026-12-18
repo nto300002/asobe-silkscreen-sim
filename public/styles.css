@@ -970,7 +970,7 @@ body:not(.guide-visible) #screen-face-badge {
 .hand-ink-palette {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: 76px;
   transform: translateX(-50%);
   width: min(470px, calc(100vw - 32px));
   z-index: 36;
@@ -3337,4 +3337,355 @@ select option:checked {
   background: rgba(30, 41, 59, 0.96);
   border-color: #fde047;
   transform: translateY(-1px);
+}
+
+/* StudioMail High-Contrast Highlights & Easy/Normal/Hard Quote Presets */
+.gm-msg-client-highlight {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.22), rgba(30, 58, 138, 0.2));
+  border-radius: 12px;
+  padding: 11px 13px;
+  border: 1.5px solid rgba(56, 189, 248, 0.52);
+  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.14);
+}
+.gm-hl-cyan {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  font-weight: 800;
+}
+.gm-hl-price {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(250, 204, 21, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+  font-weight: 800;
+}
+.gm-hl-budget {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.22);
+  border: 1px solid rgba(74, 222, 128, 0.55);
+  color: #bbf7d0;
+  font-weight: 900;
+}
+.gm-hl-warn {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(248, 113, 113, 0.22);
+  border-bottom: 2px solid #f87171;
+  color: #fecaca;
+  font-weight: 800;
+}
+
+.gm-preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.gm-preset-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.gm-preset-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(30, 41, 59, 0.92);
+}
+.gm-preset-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+.gm-preset-price {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.gm-preset-sub {
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+.gm-preset-easy { border-color: rgba(74, 222, 128, 0.45); }
+.gm-preset-easy .gm-preset-top strong { color: #86efac; }
+.gm-preset-easy.active {
+  background: linear-gradient(135deg, rgba(22, 163, 74, 0.34), rgba(15, 23, 42, 0.92));
+  border-color: #4ade80;
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.25);
+}
+.gm-preset-normal { border-color: rgba(250, 204, 21, 0.48); }
+.gm-preset-normal .gm-preset-top strong { color: #fde047; }
+.gm-preset-normal.active {
+  background: linear-gradient(135deg, rgba(202, 138, 4, 0.34), rgba(15, 23, 42, 0.92));
+  border-color: #facc15;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.25);
+}
+.gm-preset-hard { border-color: rgba(248, 113, 113, 0.5); }
+.gm-preset-hard .gm-preset-top strong { color: #fca5a5; }
+.gm-preset-hard.active {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.34), rgba(15, 23, 42, 0.92));
+  border-color: #f87171;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.28);
+}
+
+/* Analog Clock-Style Rotary Timer for Stand Flash Dryer */
+.flash-clock-timer {
+  position: fixed;
+  right: 26px;
+  top: 52%;
+  transform: translateY(-50%);
+  z-index: 32;
+  width: 210px;
+  padding: 12px 12px 10px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  user-select: none;
+  touch-action: none;
+  transition: right 0.2s ease;
+}
+.flash-clock-timer.guide-open {
+  right: 416px;
+}
+.fct-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde047;
+  letter-spacing: 0.03em;
+}
+.fct-svg {
+  width: 176px;
+  height: 176px;
+  display: block;
+  touch-action: none;
+}
+.fct-hint {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  text-align: center;
+  line-height: 1.35;
+}
+
+/* Conveyor Heat Button Popover Callout (shown when guide is hidden) */
+.ts-heat-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.ts-heat-popover {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 40;
+  min-width: 268px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 2px solid #fbbf24;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ts-heat-popover::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  right: 28px;
+  width: 14px;
+  height: 14px;
+  background: rgba(15, 23, 42, 0.96);
+  border-top: 2px solid #fbbf24;
+  border-left: 2px solid #fbbf24;
+  transform: rotate(45deg);
+}
+.ts-heat-pop-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fde047;
+  white-space: nowrap;
+}
+.ts-heat-pop-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ts-heat-pop-btns .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.ts-heat-pop-sub {
+  font-size: 9.5px;
+  font-weight: 600;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+/* Collapsible Top-Left Dryer Selection Drawer (Stretch Expand) */
+.tool-switch-bar.dry-dock-left {
+  left: 16px;
+  top: 72px;
+  transform: none;
+  justify-content: flex-start;
+  padding: 5px 8px;
+  max-width: min(440px, calc(100vw - 32px));
+  transition: max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.2s ease, box-shadow 0.2s ease;
+}
+.tool-switch-bar.dry-dock-left.dry-dock-expanded {
+  max-width: min(860px, calc(100vw - 32px));
+  padding: 8px 12px;
+  animation: dryDrawerStretch 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes dryDrawerStretch {
+  from {
+    opacity: 0.72;
+    transform: scaleX(0.86) scaleY(0.92);
+    transform-origin: top left;
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1) scaleY(1);
+    transform-origin: top left;
+  }
+}
+.ts-dry-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ts-dry-toggle-btn:hover .ts-dry-arrow {
+  transform: translateX(2px);
+  color: #fde047;
+}
+.ts-dry-rec-mini {
+  color: #86efac;
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 4px;
+}
+.ts-dry-arrow {
+  font-size: 14px;
+  color: #fbbf24;
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+.ts-dry-drawer-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.ts-dry-drawer-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde047;
+}
+.ts-dry-close-btn {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(30, 41, 59, 0.9);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ts-dry-close-btn:hover {
+  border-color: #fbbf24;
+  color: #fef08a;
+}
+
+/* Recommended Dryer Button Callout Bubble + Vivid Pulse Highlight */
+.dry-rec-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dry-rec-bubble {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #22c55e, #10b981);
+  color: #052e16;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.55);
+  pointer-events: none;
+  z-index: 5;
+  animation: dryRecBob 1.5s ease-in-out infinite;
+}
+.dry-rec-bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 5px 5px 0 5px;
+  border-style: solid;
+  border-color: #10b981 transparent transparent transparent;
+}
+@keyframes dryRecBob {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(-2.5px); }
+}
+.dry-rec-btn {
+  border: 2px solid #4ade80 !important;
+  background: linear-gradient(135deg, rgba(22, 163, 74, 0.36), rgba(16, 185, 129, 0.24)) !important;
+  color: #ecfdf5 !important;
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.28), 0 0 16px rgba(34, 197, 94, 0.45) !important;
+}
+.dry-rec-btn.btn-primary,
+.dry-rec-btn.selected {
+  background: linear-gradient(135deg, #22c55e, #16a34a) !important;
+  color: #052e16 !important;
+  border-color: #bbf7d0 !important;
+  box-shadow: 0 0 0 2px rgba(134, 239, 172, 0.45), 0 0 20px rgba(34, 197, 94, 0.65) !important;
 }

@@ -175,7 +175,7 @@ test("POST /api/scores recomputes weighted total, sanitizes XSS, and creates D1 
       studioName: "<script>alert(1)</script>アソベ",
       orderId: "order-coffee",
       orderTitle: "<b>カフェトート</b>",
-      quoteScore: 100,
+      quoteScore: 50,
       vectorScore: 80,
       plateScore: 90,
       printScore: 80,
@@ -187,8 +187,9 @@ test("POST /api/scores recomputes weighted total, sanitizes XSS, and creates D1 
   assert.equal(res.status, 201);
   const data = await res.json();
   assert.equal(data.ok, true);
-  assert.equal(data.record.total_score, 90);
-  assert.equal(data.record.stars, 5);
+  // Quote is excluded from total score (craft-only 100%: 80*0.20 + 90*0.30 + 80*0.35 + 100*0.15 = 86)
+  assert.equal(data.record.total_score, 86);
+  assert.equal(data.record.stars, 4);
   assert.ok(!data.record.studio_name.includes("<") && !data.record.studio_name.includes(">"));
   assert.ok(!data.record.order_title.includes("<") && !data.record.order_title.includes(">"));
   assert.ok(db.executedSql.some((s) => s.includes("idx_scores_total")));
