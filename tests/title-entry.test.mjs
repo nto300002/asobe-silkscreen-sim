@@ -191,11 +191,13 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
   return { elMap, ORDERS };
 }
 
-test("All public/js/*.js, components/*.js, and stages/*.js files parse in strict mode with zero syntax errors", () => {
+test("All public/js/*.js, components/*.js, stages/*.js, and scene/*/*.js files parse in strict mode with zero syntax errors", () => {
   const dirs = [
     path.join(ROOT, "public/js"),
     path.join(ROOT, "public/js/components"),
     path.join(ROOT, "public/js/stages"),
+    path.join(ROOT, "public/js/scene/props"),
+    path.join(ROOT, "public/js/scene/stations"),
   ];
   const files = dirs.flatMap((d) =>
     fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith(".js")).map((f) => path.join(d, f)) : []
@@ -240,6 +242,10 @@ test("Every relative named ES module import matches an actual export", () => {
 test("Real StudioScene constructor in public/js/scene.js executes without throwing", () => {
   const sceneCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene.js"), "utf8"));
   const heatPressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/heatPress.js"), "utf8"));
+  const dryersCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/dryers.js"), "utf8"));
+  const rotaryPressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/rotaryPress.js"), "utf8"));
+  const conveyorDryerCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/conveyorDryer.js"), "utf8"));
+  const packingCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/packing.js"), "utf8"));
   const garmentDressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garmentDress.js"), "utf8"));
   const tshirtMeshCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garments/tshirtMesh.js"), "utf8"));
   const noop = () => {};
@@ -337,13 +343,16 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
   assert.doesNotThrow(() => {
     vm.runInNewContext(
       '"use strict";\n' +
-        tshirtMeshCode +
-        "\n" +
-        garmentDressCode +
-        "\n" +
-        heatPressCode +
-        "\n" +
-        sceneCode +
+        [
+          tshirtMeshCode,
+          garmentDressCode,
+          heatPressCode,
+          dryersCode,
+          rotaryPressCode,
+          conveyorDryerCode,
+          packingCode,
+          sceneCode,
+        ].join("\n") +
         '\nnew StudioScene({ style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 800 }) });',
       sandbox,
       { filename: "public/js/scene.js" }

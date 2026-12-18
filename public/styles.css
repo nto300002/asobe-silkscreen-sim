@@ -319,6 +319,8 @@ body {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .col-thumb {
@@ -541,9 +543,6 @@ body.artisan-mode .ps-compact-meter {
   border-radius: 8px;
 }
 
-.panel-eyebrow {
-  padding-right: 0;
-}
 
 .panel.hidden,
 .hidden {
@@ -573,6 +572,7 @@ body:not(.guide-visible) #screen-face-badge {
 }
 
 .panel-eyebrow {
+  padding-right: 0;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.09em;
@@ -816,14 +816,15 @@ body:not(.guide-visible) #screen-face-badge {
 }
 
 .tool-switch-bar .btn-ghost {
-  background: rgba(51, 65, 85, 0.95);
-  border: 1.5px solid #94a3b8;
-  color: #f8fafc;
+  background: rgba(71, 85, 105, 0.72);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.38);
 }
 
 .tool-switch-bar .btn-ghost:hover:not(:disabled) {
-  background: #475569;
+  background: rgba(100, 116, 139, 0.85);
   border-color: #fde047;
+  color: #f8fafc;
 }
 
 /* Screen Face Indicator Badge (Front Recessed vs Back Flat — inline inside Guide Panel!) */
@@ -1362,6 +1363,7 @@ body:not(.guide-visible) #screen-face-badge {
 }
 
 .order-card {
+  position: relative;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
@@ -1554,6 +1556,7 @@ body:not(.guide-visible) #screen-face-badge {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
 }
 
 .gm-tab-icon {
@@ -2663,17 +2666,12 @@ select option:checked {
 }
 
 /* Per-Order Artisan Mode Icon Button + Hover Tooltip */
-.order-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-
 .order-card-foot {
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -2683,6 +2681,8 @@ select option:checked {
   font-size: 11px;
   color: #94a3b8;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .order-artisan-wrap {
@@ -2703,6 +2703,8 @@ select option:checked {
   font-size: 11.5px;
   font-weight: 800;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -2798,10 +2800,6 @@ select option:checked {
   color: #7dd3fc;
 }
 
-.col-card {
-  cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
-}
 
 .col-card.selected {
   border-color: #38bdf8;
@@ -2980,9 +2978,6 @@ select option:checked {
 }
 
 /* ---------------- STEP 1 MAIL HELP BUBBLE & ESTIMATE FILE TAB ---------------- */
-.gm-tab {
-  cursor: pointer;
-}
 .gm-help-wrap {
   position: relative;
   display: inline-flex;
@@ -3119,15 +3114,6 @@ select option:checked {
 }
 
 /* Unified gray style for incomplete items in #tool-switch-bar */
-.tool-switch-bar .btn-ghost {
-  background: rgba(71, 85, 105, 0.72);
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.38);
-}
-.tool-switch-bar .btn-ghost:hover:not(:disabled) {
-  background: rgba(100, 116, 139, 0.85);
-  color: #f8fafc;
-}
 .tool-switch-bar .btn-ghost:disabled {
   opacity: 0.45;
 }
@@ -3148,9 +3134,6 @@ select option:checked {
 }
 
 /* Compact order cards with hover-reveal detail tags popover */
-.order-card {
-  position: relative;
-}
 .order-card:hover,
 .order-card:focus-within {
   z-index: 25;
@@ -3196,18 +3179,6 @@ select option:checked {
   border: 1px solid rgba(148, 163, 184, 0.28);
 }
 
-.order-card-foot {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.order-normal-hint {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.order-artisan-btn {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
 .order-foot-actions {
   display: inline-flex;
   flex-wrap: wrap;
