@@ -19,6 +19,7 @@ import {
   hasNextCuringStepInPass,
   getRecommendedDryerIds,
   getRecommendedDryerId,
+  getRecommendedDryerReason,
   evaluateCuringResult,
   isHandheldDryer,
   evaluateQuote,
@@ -27,6 +28,7 @@ import {
 } from "./orders.js";
 import { fetchLeaderboard, submitScore, fetchAuthMe, devLogin, logoutAuth, patchMe } from "./api.js";
 import { createBottomProgressGauge } from "./components/bottomProgressGauge.js";
+import { createFlashClockTimer } from "./components/flashClockTimer.js";
 import { renderDryingStage } from "./stages/drying.js";
 import { renderQuoteStage } from "./stages/quote.js";
 import { renderVectorStage } from "./stages/vector.js";
@@ -437,6 +439,7 @@ function setGuideHidden(hidden) {
   updateScreenFaceBadge();
   updateMiniStatus();
   updateToolSwitchBar();
+  updateFlashClockTimer();
 }
 
 function updateHandInkPalette() {
@@ -652,6 +655,9 @@ function startOrder(order, isTutorialMode = false) {
   game.conveyorSpeed = "standard";
   game.selectedDryerId = null;
   game.lastUsedDryerId = null;
+  game.lastDryingSummary = null;
+  game.dryMenuExpanded = false;
+  game.hpDragMode = null;
   game.oilInkThickness = null;
   game.printWorkSec = 0;
   game.wageLocked = false;
@@ -678,6 +684,8 @@ function startOrder(order, isTutorialMode = false) {
   studio.setOrderItem(order.garmentType, order.garmentColor, order.inkColor);
   studio.setTidyState({ screenOnRack: false, jarClosed: false });
   studio.setInkBead(false, 1);
+  studio.setInkBeadSegments(new Array(10).fill(0));
+  studio.setHeatPressState({ garmentPlaced: false, closed: false, pressing: false, steam: false });
   studio.setScreenArmDown(false);
   studio.setGarmentOnPlaten(false);
   studio.setGarmentOffset(0, 0);
@@ -713,7 +721,7 @@ let readyNotifiedKey = "";
 const readySoundMilestones = new Set();
 
 function notifyStageReady(text, nextFn, btnLabel = "次へ進む (Enter)", variant = "done") {
-  const stageKey = getCurrentStageKey();
+  const stageKey = `${getCurrentStageKey()}:${variant}`;
   const isFirstReady = readyNotifiedKey !== stageKey;
   readyStageAction = nextFn;
   // In Artisan Mode, strip any progress percentages from the ready banner!
@@ -722,6 +730,7 @@ function notifyStageReady(text, nextFn, btnLabel = "次へ進む (Enter)", varia
     : text;
   readyBannerText.textContent = displayText;
   btnReadyNext.textContent = btnLabel;
+  btnReadyNext.classList.toggle("hidden", !nextFn || !btnLabel);
   const isPrep = variant === "prep";
   stageReadyBanner.classList.toggle("is-prep", isPrep);
   const checkEl = stageReadyBanner.querySelector(".ready-check");
@@ -758,6 +767,7 @@ function clearStageReady() {
   readyStageAction = null;
   readyNotifiedKey = "";
   readySoundMilestones.clear();
+  btnReadyNext.classList.remove("hidden");
   stageReadyBanner.classList.add("hidden");
 }
 
@@ -1089,6 +1099,37 @@ function updateScreenFaceBadge() {
 }
 
 const bottomProgressGauge = createBottomProgressGauge(scrapeInkHud);
+const flashClockTimer = createFlashClockTimer(document.getElementById("flash-clock-timer"), {
+  onSetSec: (sec) => {
+    if (handleFlashActionFn) handleFlashActionFn("set", sec);
+  },
+});
+
+function updateFlashClockTimer() {
+  const inGame = titleOverlay.classList.contains("hidden");
+  const fl = game.flashUi;
+  const visible = Boolean(
+    inGame &&
+      game.step === "print" &&
+      game.printSubstep === "dry" &&
+      game.selectedDryerId === "flash" &&
+      fl &&
+      fl.positioned
+  );
+  if (!visible) {
+    flashClockTimer.hide();
+    return;
+  }
+  flashClockTimer.update({
+    visible: true,
+    sec: fl.timerSec,
+    remSec: fl.remSec,
+    running: Boolean(fl.running),
+    recSec: fl.recSec,
+    showRec: !game.artisanMode,
+    guideVisible: !game.guideHidden,
+  });
+}
 
 function formatRealTimeMmSs(sec) {
   const s = Math.max(0, Math.round(sec || 0));
@@ -1291,8 +1332,48 @@ function updateScrapeInkHud() {
   const washPct =
     game.inkWashTotal > 0 ? Math.round(((game.inkWashTotal - game.inkWashRemaining) / game.inkWashTotal) * 100) : 0;
   const isWash = inGame && game.step === "cleanup" && game.cleanupSubstep === "wash" && washPct < 90;
+  const isHeatPressRunning =
+    inGame &&
+    game.step === "print" &&
+    game.printSubstep === "dry" &&
+    game.selectedDryerId === "heatpress" &&
+    Boolean(game.heatPressUi?.running) &&
+    !game.artisanMode;
+  const isHandheldDryRunning =
+    inGame &&
+    game.step === "print" &&
+    game.printSubstep === "dry" &&
+    Boolean(game.hairDryActive) &&
+    !game.artisanMode;
 
-  if (isScrape) {
+  if (isHeatPressRunning) {
+    const hpPct = Math.max(0, Math.min(100, Math.round(game.heatPressUi?.pct || 0)));
+    const hpRem = Math.max(0, Math.round(game.heatPressUi?.remSec ?? 0));
+    bottomProgressGauge.show({
+      label: "♨ ヒートプレス熱圧着中（165℃）",
+      value: hpPct,
+      max: 100,
+      valueText: `${hpPct}%（残り ${hpRem}秒）`,
+      gradient: "linear-gradient(90deg, #f97316, #ef4444, #fde047)",
+      valueColor: "#fdba74",
+    });
+  } else if (isHandheldDryRunning) {
+    const rawPct = game.hairDryTotal > 0 ? Math.round((game.hairDryCleared / game.hairDryTotal) * 100) : 0;
+    const dryPct = rawPct >= 90 ? 100 : rawPct;
+    const isHg = game.selectedDryerId === "heatgun";
+    bottomProgressGauge.show({
+      label: isHg
+        ? "🔥 ヒートガン熱定着中（プリントの上をドラッグして乾燥）"
+        : "💨 ドライヤー乾燥中（プリントの上をドラッグして乾燥）",
+      value: dryPct,
+      max: 100,
+      valueText: `${dryPct}%`,
+      gradient: isHg
+        ? "linear-gradient(90deg, #f97316, #ef4444, #fde047)"
+        : "linear-gradient(90deg, #38bdf8, #60a5fa, #34d399)",
+      valueColor: isHg ? "#fdba74" : "#7dd3fc",
+    });
+  } else if (isScrape) {
     const rem = Math.max(0, 100 - Math.round(game.inkScraped));
     bottomProgressGauge.show({
       label: "🎨 余剰インク残量（ヘラで版の上をドラッグして回収）",
@@ -1321,6 +1402,7 @@ function updateToolSwitchBar() {
   resetMaskIdleHintTimer();
   updateHandInkPalette();
   updateScrapeInkHud();
+  updateFlashClockTimer();
   updateWageHud();
   resetArtisanStageTimer(false);
   const inGame = titleOverlay.classList.contains("hidden");
@@ -1331,7 +1413,12 @@ function updateToolSwitchBar() {
   }
   if (!inGame) {
     toolSwitchBar.classList.add("hidden");
+    toolSwitchBar.classList.remove("dry-dock-left", "dry-dock-expanded");
     return;
+  }
+  const isDrySubstep = game.step === "print" && game.printSubstep === "dry";
+  if (!isDrySubstep) {
+    toolSwitchBar.classList.remove("dry-dock-left", "dry-dock-expanded");
   }
 
   if (game.step === "washout" && game.washSubstep === "mask" && game.guideHidden) {
@@ -1412,39 +1499,108 @@ function updateToolSwitchBar() {
     }
   } else if (game.step === "print" && game.printSubstep === "dry") {
     toolSwitchBar.classList.remove("hidden");
+    toolSwitchBar.classList.add("dry-dock-left");
     const isRunning = Boolean(game.dryRunning);
+    const expanded = Boolean(game.dryMenuExpanded);
+    toolSwitchBar.classList.toggle("dry-dock-expanded", expanded);
     const allowedDryers = getAvailableDryers(game.order);
+    const curPass = game.printCoatPass || 1;
+    const curStepIdx = game.curingStepIndex || 0;
+    const recIds = getRecommendedDryerIds(game.order, game.oilInkThickness, curPass, curStepIdx);
+    const showRec = !game.artisanMode;
     const tabMeta = {
-      hairdryer: "💨 ドライヤー",
-      heatgun: "🔥 ヒートガン",
-      conveyor: "🔵 コンベア",
-      flash: "☀ フラッシュ",
-      heatpress: "♨ ヒートプレス",
+      hairdryer: "ドライヤー",
+      heatgun: "ヒートガン",
+      conveyor: "コンベア",
+      flash: "フラッシュ",
+      heatpress: "ヒートプレス",
     };
+
+    if (!expanded) {
+      const curLabel = tabMeta[game.selectedDryerId] || "乾燥機";
+      const recShort = showRec && !isRunning ? `（おすすめ: ${recIds.map((id) => tabMeta[id] || id).join("/")}）` : "";
+      toolSwitchBar.innerHTML = `
+        <button class="ts-dry-toggle-btn" id="ts-dry-expand" type="button" title="乾燥機選択メニューを展開">
+          <span>🔥 乾燥機選択：<strong>${curLabel}</strong>${recShort ? `<span class="ts-dry-rec-mini">${recShort}</span>` : ""}</span>
+          <span class="ts-dry-arrow">▸</span>
+        </button>
+      `;
+      toolSwitchBar.querySelector("#ts-dry-expand")?.addEventListener("click", () => {
+        game.dryMenuExpanded = true;
+        updateToolSwitchBar();
+      });
+      return;
+    }
+
+    const collapseHeaderHtml = `
+      <div class="ts-dry-drawer-head">
+        <span class="ts-dry-drawer-title">🔥 乾燥機選択</span>
+        <button class="ts-dry-close-btn" id="ts-dry-collapse" type="button" title="メニューを閉じる">◂ 閉じる ✕</button>
+      </div>
+    `;
+    const recBannerHtml =
+      showRec && !isRunning
+        ? `<div style="width:100%;font-size:11px;color:#bbf7d0;background:rgba(22,163,74,0.18);border:1px solid rgba(74,222,128,0.45);border-radius:8px;padding:3px 9px;margin-bottom:2px;line-height:1.4;">
+            <strong>💡 おすすめ：${recIds.map((id) => tabMeta[id] || id).join(" / ")}</strong> — ${getRecommendedDryerReason({
+              order: game.order,
+              oilThicknessId: game.oilInkThickness,
+              pass: curPass,
+              stepIndex: curStepIdx,
+            })}
+          </div>`
+        : "";
     const dryerTabsHtml =
       !isRunning && allowedDryers.length > 1
         ? `
-        <span style="display:inline-flex;gap:4px;padding-right:8px;margin-right:4px;border-right:1px solid rgba(255,255,255,0.18);">
+        ${collapseHeaderHtml}
+        ${recBannerHtml}
+        <span style="display:inline-flex;align-items:flex-end;gap:6px;padding:${showRec ? "22px" : "2px"} 8px 0 0;margin-right:4px;border-right:1px solid rgba(255,255,255,0.18);">
           ${allowedDryers
-            .map(
-              (d) =>
-                `<button class="btn ${game.selectedDryerId === d.id ? "btn-primary" : "btn-ghost"} ts-dry-sel-btn" data-dryer-id="${d.id}" type="button" style="padding:4px 8px;font-size:11px;">${tabMeta[d.id] || d.name}</button>`
-            )
+            .map((d) => {
+              const isRec = showRec && recIds.includes(d.id);
+              const sel = game.selectedDryerId === d.id;
+              return `
+                <span class="dry-rec-wrap">
+                  ${isRec ? `<span class="dry-rec-bubble">おすすめ！</span>` : ""}
+                  <button class="btn ${sel ? "btn-primary" : "btn-ghost"} ${isRec ? "dry-rec-btn" : ""} ts-dry-sel-btn" data-dryer-id="${d.id}" type="button" style="padding:5px 10px;font-size:11.5px;font-weight:800;">${tabMeta[d.id] || d.name}</button>
+                </span>
+              `;
+            })
             .join("")}
         </span>
       `
-        : "";
+        : `${collapseHeaderHtml}${recBannerHtml}`;
 
     if (game.selectedDryerId === "conveyor" && handleConveyorSwitchClickFn) {
       const sw = game.convSw || { power: false, belt: false, heat: false };
       const spd = game.conveyorSpeed || "standard";
+      const effectiveThickId = game.oilInkThickness || getRecommendedOilThickness(game.order).id;
+      const recSlow = effectiveThickId === "thick" || game.order?.inkEffect === "puff_thick";
+      const showHeatPopover = game.guideHidden && !isRunning && !sw.heat;
       toolSwitchBar.innerHTML = `
         ${dryerTabsHtml}
-        <button class="btn ${spd === "standard" ? "btn-uv" : "btn-ghost"}" id="ts-conv-spd-std" type="button" ${isRunning ? "disabled" : ""} style="padding:4px 7px;font-size:10.5px;">標準160℃</button>
-        <button class="btn ${spd === "slow" ? "btn-uv" : "btn-ghost"}" id="ts-conv-spd-slow" type="button" ${isRunning ? "disabled" : ""} style="padding:4px 7px;font-size:10.5px;">低速165℃</button>
         <button class="btn ${sw.belt ? "btn-ok" : "btn-ghost"}" id="ts-conv-belt" type="button" ${!sw.power || sw.belt ? "disabled" : ""}>${sw.belt ? "✓ コンベアON" : "▶ コンベア (1)"}</button>
         <button class="btn ${sw.power ? "btn-ok" : "btn-ghost"}" id="ts-conv-power" type="button" ${sw.power ? "disabled" : ""}>${sw.power ? "✓ 主電源ON" : "① ⏻ 主電源 (2)"}</button>
-        <button class="btn ${sw.heat ? "btn-ok" : "btn-ghost"}" id="ts-conv-heat" type="button" ${!sw.power || sw.heat ? "disabled" : ""}>${sw.heat ? "✓ 加熱ON" : "🔥 加熱 (3)"}</button>
+        <span class="ts-heat-wrap">
+          <button class="btn ${sw.heat ? "btn-ok" : "btn-ghost"}" id="ts-conv-heat" type="button" ${!sw.power || sw.heat ? "disabled" : ""}>${sw.heat ? "✓ 加熱ON" : `🔥 加熱 (3) [${spd === "slow" ? "低速165℃" : "標準160℃"}]`}</button>
+          ${
+            showHeatPopover
+              ? `
+            <div class="ts-heat-popover" role="group" aria-label="ベルト速度・温度プリセット">
+              <div class="ts-heat-pop-title">🌡 温度・ベルト速度を選択</div>
+              <div class="ts-heat-pop-btns">
+                <button class="btn ${spd === "standard" ? "btn-uv" : "btn-ghost"} btn-sm" id="ts-conv-spd-std" type="button" style="${showRec && !recSlow && spd !== "standard" ? "border-color:rgba(74,222,128,0.75);color:#bbf7d0;" : ""}">
+                  標準 160℃<span class="ts-heat-pop-sub">通常向け${showRec && !recSlow ? " ★おすすめ" : ""}</span>
+                </button>
+                <button class="btn ${spd === "slow" ? "btn-uv" : "btn-ghost"} btn-sm" id="ts-conv-spd-slow" type="button" style="${showRec && recSlow && spd !== "slow" ? "border-color:rgba(74,222,128,0.75);color:#bbf7d0;" : ""}">
+                  低速 165℃<span class="ts-heat-pop-sub">厚塗り・発泡${showRec && recSlow ? " ★おすすめ" : ""}</span>
+                </button>
+              </div>
+            </div>
+          `
+              : ""
+          }
+        </span>
       `;
       toolSwitchBar.querySelector("#ts-conv-spd-std")?.addEventListener("click", () => handleConveyorSwitchClickFn("speed_std"));
       toolSwitchBar.querySelector("#ts-conv-spd-slow")?.addEventListener("click", () => handleConveyorSwitchClickFn("speed_slow"));
@@ -1481,25 +1637,9 @@ function updateToolSwitchBar() {
         `;
         toolSwitchBar.querySelector("#ts-fl-move")?.addEventListener("click", () => handleFlashActionFn("move"));
       } else {
-        toolSwitchBar.innerHTML = `
-          ${dryerTabsHtml}
-          <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#f8fafc;padding:0 6px;white-space:nowrap;">
-            <span style="width:12px;height:12px;border-radius:50%;background:${fl.hex};border:1px solid #fff;display:inline-block;flex-shrink:0;"></span>
-            <span>濃さ:<strong>${fl.densityLabel}</strong></span>
-            <span style="color:#fde047;font-weight:700;">（推奨目安 ${fl.recSec}秒）</span>
-          </span>
-          <button class="btn btn-ghost" id="ts-fl-m5" type="button" style="padding:4px 8px;">-5s</button>
-          <button class="btn btn-ghost" id="ts-fl-m1" type="button" style="padding:4px 8px;">-1s</button>
-          <strong style="font-size:13px;color:#fde047;min-width:52px;text-align:center;white-space:nowrap;">⏱ ${fl.timerSec}秒</strong>
-          <button class="btn btn-ghost" id="ts-fl-p1" type="button" style="padding:4px 8px;">+1s</button>
-          <button class="btn btn-ghost" id="ts-fl-p5" type="button" style="padding:4px 8px;">+5s</button>
-          <button class="btn btn-primary" id="ts-fl-start" type="button">③ ${fl.timerSec}秒で発動 (Enter)</button>
-        `;
-        toolSwitchBar.querySelector("#ts-fl-m5")?.addEventListener("click", () => handleFlashActionFn("adj", -5));
-        toolSwitchBar.querySelector("#ts-fl-m1")?.addEventListener("click", () => handleFlashActionFn("adj", -1));
-        toolSwitchBar.querySelector("#ts-fl-p1")?.addEventListener("click", () => handleFlashActionFn("adj", 1));
-        toolSwitchBar.querySelector("#ts-fl-p5")?.addEventListener("click", () => handleFlashActionFn("adj", 5));
-        toolSwitchBar.querySelector("#ts-fl-start")?.addEventListener("click", () => handleFlashActionFn("start"));
+        // Timer adjustment is handled directly via the analog clock-style rotary timer UI
+        toolSwitchBar.innerHTML = dryerTabsHtml || "";
+        if (!dryerTabsHtml) toolSwitchBar.classList.add("hidden");
       }
     } else if (game.selectedDryerId === "heatgun") {
       toolSwitchBar.innerHTML = isRunning
@@ -1523,6 +1663,10 @@ function updateToolSwitchBar() {
       });
     }
 
+    toolSwitchBar.querySelector("#ts-dry-collapse")?.addEventListener("click", () => {
+      game.dryMenuExpanded = false;
+      updateToolSwitchBar();
+    });
     if (!isRunning && selectDryerFn) {
       toolSwitchBar.querySelectorAll(".ts-dry-sel-btn").forEach((b) => {
         b.addEventListener("click", () => selectDryerFn(b.dataset.dryerId));
@@ -1640,6 +1784,7 @@ function cleanupActiveStage() {
   stopExposureTimer();
   stopDryerTimer();
   stopSprayGlueSfx();
+  flashClockTimer.hide();
   clearStageReady();
   if (game.weightCamTimeoutId) {
     clearTimeout(game.weightCamTimeoutId);
@@ -1653,7 +1798,14 @@ function cleanupActiveStage() {
   game.sqWaitRelease = false;
   game.pointerDown = false;
   game.tidyDragging = false;
+  game.hpDragMode = null;
+  game.hpCarryProgress = 0;
+  game.hpLeverProgress = 0;
+  game.heatPressUi = { placed: false, running: false, remSec: 12, pct: 0 };
   game.dryRunning = false;
+  game.dryMenuExpanded = false;
+  game._lastInkApplyU = null;
+  bottomProgressGauge?.hide?.();
   if (pcQuoteModal) pcQuoteModal.classList.add("hidden");
   if (activePcQuoteKeyHandler) {
     window.removeEventListener("keydown", activePcQuoteKeyHandler);
@@ -2662,6 +2814,9 @@ function renderPrintStep() {
   game.printQualityList = [];
   game.selectedDryerId = null;
   game.lastUsedDryerId = null;
+  game.lastDryingSummary = null;
+  game.dryMenuExpanded = false;
+  game.hpDragMode = null;
   game.oilInkThickness = null;
 
   studio.setGarmentOnPlaten(false);
@@ -3587,7 +3742,14 @@ function renderSqueegeeStageUI() {
       b.textContent = "アームを上げて仕上がりを確認する";
       b.addEventListener("click", triggerArmUpInspection);
       sqHudActions.appendChild(b);
-      notifyStageReady("2回ストローク完了！", triggerArmUpInspection, "アームを上げて確認 (Enter)");
+      notifyStageReady("2回ストローク完了！", triggerArmUpInspection, "アームを上げて確認 (Enter)", "done");
+    } else if (!game.sqReprinting && game.strokeNum === 2) {
+      notifyStageReady(
+        "1回目完了！もう一度上から下へストロークを行ってください（2/2回目）",
+        null,
+        "",
+        "prep"
+      );
     }
   } else {
     if (issues.faded) {
@@ -4365,11 +4527,13 @@ function handlePointerAction(clientX, clientY) {
     if (pctEl) pctEl.textContent = `${pct}%`;
     if (barEl) barEl.style.width = `${pct}%`;
     updateMiniStatus();
+    updateScrapeInkHud();
 
     if (pct >= 100 && game.hairDryFinishFn) {
       const doneFn = game.hairDryFinishFn;
       game.hairDryActive = false;
       game.hairDryFinishFn = null;
+      updateScrapeInkHud();
       doneFn();
     }
     return;
@@ -4463,11 +4627,31 @@ function handlePointerAction(clientX, clientY) {
     if (game.inkPhase === "apply") {
       const hit = studio.raycastScreen(clientX, clientY);
       if (!hit) return;
+      const prevU = typeof game._lastInkApplyU === "number" ? game._lastInkApplyU : hit.u;
+      const du = hit.u - prevU;
+      const dragDir = Math.abs(du) > 0.003 ? Math.sign(du) : 0;
+      game._lastInkApplyU = hit.u;
       studio.setSpatulaInkEdge(hit.u, true);
       const idx = Math.max(0, Math.min(9, Math.floor(hit.u * 10)));
-      game.inkEdgeSegments[idx] = Math.min(1, game.inkEdgeSegments[idx] + 0.55);
-      if (idx > 0) game.inkEdgeSegments[idx - 1] = Math.min(1, game.inkEdgeSegments[idx - 1] + 0.25);
-      if (idx < 9) game.inkEdgeSegments[idx + 1] = Math.min(1, game.inkEdgeSegments[idx + 1] + 0.25);
+      game.inkEdgeSegments[idx] = Math.min(1, game.inkEdgeSegments[idx] + 0.52);
+      // Spread ink further ahead in the direction the spatula is gliding!
+      const aheadIdx = idx + dragDir;
+      const trailIdx = idx - dragDir;
+      if (dragDir !== 0) {
+        if (aheadIdx >= 0 && aheadIdx <= 9) {
+          game.inkEdgeSegments[aheadIdx] = Math.min(1, game.inkEdgeSegments[aheadIdx] + 0.36);
+        }
+        const ahead2 = idx + dragDir * 2;
+        if (ahead2 >= 0 && ahead2 <= 9) {
+          game.inkEdgeSegments[ahead2] = Math.min(1, game.inkEdgeSegments[ahead2] + 0.14);
+        }
+        if (trailIdx >= 0 && trailIdx <= 9) {
+          game.inkEdgeSegments[trailIdx] = Math.min(1, game.inkEdgeSegments[trailIdx] + 0.16);
+        }
+      } else {
+        if (idx > 0) game.inkEdgeSegments[idx - 1] = Math.min(1, game.inkEdgeSegments[idx - 1] + 0.24);
+        if (idx < 9) game.inkEdgeSegments[idx + 1] = Math.min(1, game.inkEdgeSegments[idx + 1] + 0.24);
+      }
       studio.setInkBeadSegments(game.inkEdgeSegments);
 
       let sum = 0;
@@ -4486,6 +4670,36 @@ function handlePointerAction(clientX, clientY) {
         } else {
           btn.textContent = `デザインの端に端から端まで厚く塗ってください (${pct}%)`;
         }
+      }
+      return;
+    }
+  }
+
+  if (game.step === "print" && game.printSubstep === "dry" && game.selectedDryerId === "heatpress" && game.hpDragMode) {
+    const rect = canvas.getBoundingClientRect();
+    if (game.hpDragMode === "carry") {
+      // Slide fabric from front-left hands onto the red silicone pad (right & slightly up)
+      const dx = (clientX - game.hpDragStartX) / Math.max(120, rect.width * 0.2);
+      const dy = (game.hpDragStartY - clientY) / Math.max(120, rect.height * 0.24);
+      const prog = Math.max(0, Math.min(1, Math.max(dx, (dx + dy) * 0.65)));
+      game.hpCarryProgress = prog;
+      studio.setHeatPressState({ carryProgress: prog });
+      if (prog >= 0.85) {
+        game.hpDragMode = null;
+        game.pointerDown = false;
+        handleHeatPressActionFn?.("place");
+      }
+      return;
+    }
+    if (game.hpDragMode === "lever") {
+      // Pull upper lever straight down to close clamshell and trigger heat press
+      const prog = Math.max(0, Math.min(1, (clientY - game.hpDragStartY) / Math.max(110, rect.height * 0.26)));
+      game.hpLeverProgress = prog;
+      studio.setHeatPressState({ leverProgress: prog });
+      if (prog >= 0.9) {
+        game.hpDragMode = null;
+        game.pointerDown = false;
+        handleHeatPressActionFn?.("start");
       }
       return;
     }
@@ -4577,6 +4791,18 @@ canvas.addEventListener("pointerdown", (e) => {
       return;
     }
   }
+  if (
+    game.step === "print" &&
+    game.printSubstep === "dry" &&
+    isHandheldDryer(game.selectedDryerId) &&
+    !game.hairDryActive &&
+    !game.dryRunning &&
+    startDryerFn &&
+    studio.raycastPlaten(e.clientX, e.clientY)
+  ) {
+    // Allow direct click-and-drag on the printed garment to immediately fire up Heat Gun / Hair Dryer!
+    startDryerFn();
+  }
   if (game.step === "print" && game.printSubstep === "dry" && game.selectedDryerId === "flash" && handleFlashActionFn) {
     if (studio.raycastFlashDryer(e.clientX, e.clientY)) {
       handleFlashActionFn("click3d");
@@ -4584,9 +4810,29 @@ canvas.addEventListener("pointerdown", (e) => {
     }
   }
   if (game.step === "print" && game.printSubstep === "dry" && game.selectedDryerId === "heatpress" && handleHeatPressActionFn) {
-    if (studio.raycastHeatPress(e.clientX, e.clientY)) {
-      handleHeatPressActionFn("click3d");
-      return;
+    const hp = game.heatPressUi || { placed: false, running: false };
+    if (!hp.running) {
+      const part = studio.raycastHeatPressPart(e.clientX, e.clientY);
+      if (!hp.placed) {
+        // Start sliding hand-carried fabric onto the press pad
+        game.hpDragMode = "carry";
+        game.hpDragStartX = e.clientX;
+        game.hpDragStartY = e.clientY;
+        game.hpCarryProgress = 0;
+        game.pointerDown = true;
+        studio.setHeatPressState({ carryProgress: 0.05 });
+        return;
+      }
+      if (hp.placed && (part === "lever" || part === "body")) {
+        // Grab upper lever and slide down to close & start pressing
+        game.hpDragMode = "lever";
+        game.hpDragStartX = e.clientX;
+        game.hpDragStartY = e.clientY;
+        game.hpLeverProgress = 0;
+        game.pointerDown = true;
+        studio.setHeatPressState({ leverProgress: 0.04 });
+        return;
+      }
     }
   }
   if (game.step === "cleanup" && game.cleanupSubstep === "tidy") {
@@ -4696,7 +4942,12 @@ window.addEventListener("pointermove", (e) => {
     if (hit) studio.setPlateDryTool(game.plateDryTool, hit.u, hit.v, false);
     return;
   }
-  if (game.step === "print" && game.printSubstep === "dry" && game.hairDryActive && !game.pointerDown) {
+  if (
+    game.step === "print" &&
+    game.printSubstep === "dry" &&
+    (game.hairDryActive || (isHandheldDryer(game.selectedDryerId) && !game.dryRunning)) &&
+    !game.pointerDown
+  ) {
     const platenHit = studio.raycastPlaten(e.clientX, e.clientY);
     if (platenHit) studio.setHandDryerUV(platenHit.u, platenHit.v, false);
     return;
@@ -4758,6 +5009,15 @@ window.addEventListener("pointerup", (e) => {
     const moved = Math.hypot((e.clientX || 0) - game.sqClickDown.x, (e.clientY || 0) - game.sqClickDown.y);
     if (moved < 14) {
       performSqueegeeFloodTilt();
+    }
+  }
+  if (game.hpDragMode) {
+    const mode = game.hpDragMode;
+    game.hpDragMode = null;
+    if (mode === "carry" && !(game.heatPressUi?.placed)) {
+      studio.setHeatPressState({ carryProgress: 0 });
+    } else if (mode === "lever" && !(game.heatPressUi?.running)) {
+      studio.setHeatPressState({ leverProgress: null });
     }
   }
   if (game.tidyDragging) {

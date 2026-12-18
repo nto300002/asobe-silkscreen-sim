@@ -82,6 +82,10 @@ export function renderVectorStage({
   let sharpnessPct = 0;
   let regMarks = false;
   let editorCommitted = false;
+  let tomboDragX = ART_SIZE * 0.78;
+  let tomboDragging = false;
+  let tomboDragOffsetX = 0;
+  let tomboDropWarn = "";
   const ripples = [];
 
   function buildFinalStencil() {
@@ -266,7 +270,67 @@ export function renderVectorStage({
         psCtx.restore();
       }
 
-      if (regMarks) {
+      // 5) Center alignment guide line & draggable Tombo strip after vectorization is 100%
+      if (sharpnessPct >= 100 && !regMarks) {
+        const cx = ART_SIZE / 2;
+        const aligned = Math.abs(tomboDragX - cx) <= 26;
+
+        // Subtle vertical center reference line through the middle of the design
+        psCtx.save();
+        psCtx.strokeStyle = aligned ? "rgba(34, 197, 94, 0.75)" : "rgba(14, 165, 233, 0.42)";
+        psCtx.lineWidth = aligned ? 2.5 : 1.8;
+        psCtx.setLineDash([8, 6]);
+        psCtx.beginPath();
+        psCtx.moveTo(cx, 6);
+        psCtx.lineTo(cx, ART_SIZE - 6);
+        psCtx.stroke();
+        psCtx.setLineDash([]);
+
+        // Target drop circles at top & bottom center
+        for (const ty of [28, ART_SIZE - 28]) {
+          psCtx.beginPath();
+          psCtx.arc(cx, ty, 18, 0, Math.PI * 2);
+          psCtx.strokeStyle = aligned ? "rgba(34, 197, 94, 0.85)" : "rgba(14, 165, 233, 0.48)";
+          psCtx.lineWidth = 2;
+          psCtx.setLineDash([4, 4]);
+          psCtx.stroke();
+          psCtx.setLineDash([]);
+        }
+
+        // Draggable Tombo design overlay strip (contains top & bottom registration marks!)
+        const drawX = aligned && tomboDragging ? cx : tomboDragX;
+        const stripW = 54;
+        psCtx.fillStyle = aligned ? "rgba(34, 197, 94, 0.16)" : "rgba(14, 165, 233, 0.14)";
+        psCtx.strokeStyle = aligned ? "#16a34a" : "#0284c7";
+        psCtx.lineWidth = 2.5;
+        psCtx.fillRect(drawX - stripW / 2, 6, stripW, ART_SIZE - 12);
+        psCtx.strokeRect(drawX - stripW / 2, 6, stripW, ART_SIZE - 12);
+
+        // Draw crisp top & bottom Tombo crosshairs inside the draggable strip
+        psCtx.strokeStyle = "#111827";
+        psCtx.lineWidth = 2.4;
+        for (const ty of [28, ART_SIZE - 28]) {
+          psCtx.beginPath();
+          psCtx.moveTo(drawX - 18, ty);
+          psCtx.lineTo(drawX + 18, ty);
+          psCtx.moveTo(drawX, ty - 16);
+          psCtx.lineTo(drawX, ty + 16);
+          psCtx.stroke();
+          psCtx.beginPath();
+          psCtx.arc(drawX, ty, 7, 0, Math.PI * 2);
+          psCtx.stroke();
+        }
+
+        // Drag handle pill in the middle of the Tombo strip
+        psCtx.fillStyle = aligned ? "#15803d" : "#0369a1";
+        psCtx.fillRect(drawX - 24, ART_SIZE / 2 - 14, 48, 28);
+        psCtx.fillStyle = "#ffffff";
+        psCtx.font = "bold 12px sans-serif";
+        psCtx.textAlign = "center";
+        psCtx.textBaseline = "middle";
+        psCtx.fillText(aligned ? "離す!" : "⇄トンボ", drawX, ART_SIZE / 2);
+        psCtx.restore();
+      } else if (regMarks) {
         drawCenterRegistrationMarks(psCtx, ART_SIZE);
       }
 
@@ -275,17 +339,23 @@ export function renderVectorStage({
 
       if (sharpnessPct < 100) {
         badge.classList.remove("hidden");
-        badge.textContent = "青い丸のぼやけた輪郭をクリックして鮮明にしよう！";
+        badge.textContent = "青い丸のぼやけた輪郭を1回ずつクリックして鮮明にしよう！";
       } else if (!regMarks) {
         badge.classList.remove("hidden");
-        badge.textContent = "くっきりベクター化完了！右の「トンボを打つ」を押そう";
+        badge.textContent =
+          tomboDropWarn ||
+          "中央に薄い基準線が出ました！トンボ枠を中央の線へドラッグ＆ドロップしよう";
       } else {
         badge.classList.remove("hidden");
         badge.textContent = "✨ ベクター化＆トンボ完了！Enterキー（または確定ボタン）で次の工程へ進めます";
       }
 
       btnTombo.className = regMarks ? "btn btn-ok btn-full" : "btn btn-ghost btn-full";
-      btnTombo.textContent = regMarks ? "✓ 上下中央トンボ配置済み" : "✚ 上下中央にトンボを打つ";
+      btnTombo.textContent = regMarks
+        ? "✓ 上下中央トンボ配置済み"
+        : sharpnessPct < 100
+          ? "✚ 鮮明化100%のあとトンボを中央へドラッグ"
+          : "✚ トンボを中央の基準線へドラッグ＆ドロップ";
 
       const ready = sharpnessPct >= 100 && regMarks;
       btnApply.disabled = !ready;
@@ -293,17 +363,21 @@ export function renderVectorStage({
         ? "ベクター版下を確定して次へ (Enter)"
         : sharpnessPct < 100
           ? `輪郭をすべて鮮明にしよう (${sharpnessPct}%)`
-          : "上下中央トンボを打ってから確定";
+          : "トンボを中央の基準線へドラッグ＆ドロップ";
 
       if (psCompactVq) psCompactVq.textContent = `${sharpnessPct}%`;
       if (psCompactBarFill) psCompactBarFill.style.width = `${sharpnessPct}%`;
       if (psCompactTombo) {
         psCompactTombo.className = regMarks ? "btn btn-ok btn-sm" : "btn btn-primary btn-sm";
-        psCompactTombo.textContent = regMarks ? "✓ トンボ配置済み" : "✚ 上下中央トンボを打つ";
+        psCompactTombo.textContent = regMarks ? "✓ トンボ配置済み" : "✚ 中央基準線へドラッグ";
       }
       if (psCompactApply) {
         psCompactApply.disabled = !ready;
         psCompactApply.textContent = ready ? "確定して次へ (Enter)" : "確定";
+      }
+      if (psCanvas?.style) {
+        psCanvas.style.cursor =
+          sharpnessPct < 100 ? "crosshair" : regMarks ? "default" : tomboDragging ? "grabbing" : "grab";
       }
 
       if (hasActiveRipples && !psModal.classList.contains("hidden")) {
@@ -311,7 +385,17 @@ export function renderVectorStage({
       }
     }
 
-    let psDragging = false;
+    function placeTomboAtCenter() {
+      regMarks = true;
+      tomboDragging = false;
+      tomboDropWarn = "";
+      tomboDragX = ART_SIZE / 2;
+      game.scores.vector = Math.min(100, Math.round(sharpnessPct * 0.85 + 15));
+      buildFinalStencil();
+      studio.updateFilmCanvas(game.stencilCanvas, true);
+      renderPsCanvas();
+    }
+
     function canvasCoords(e) {
       const rect = psCanvas.getBoundingClientRect();
       return {
@@ -321,36 +405,79 @@ export function renderVectorStage({
     }
 
     psCanvas.onpointerdown = (e) => {
-      psDragging = true;
-      if (psCanvas.setPointerCapture) {
-        try {
-          psCanvas.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore synthetic pointer events
+      const { x, y } = canvasCoords(e);
+      if (sharpnessPct < 100) {
+        // Click-only vectorization (long-press / drag painting disabled!)
+        sharpenAt(x, y);
+        return;
+      }
+      if (!regMarks) {
+        // Start dragging the Tombo design strip onto the center reference line
+        if (Math.abs(x - tomboDragX) <= 44) {
+          tomboDragging = true;
+          tomboDragOffsetX = x - tomboDragX;
+          tomboDropWarn = "";
+          if (psCanvas.setPointerCapture) {
+            try {
+              psCanvas.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore synthetic pointer events
+            }
+          }
+          renderPsCanvas();
         }
       }
-      const { x, y } = canvasCoords(e);
-      sharpenAt(x, y);
     };
     psCanvas.onpointermove = (e) => {
-      if (!psDragging) return;
-      const { x, y } = canvasCoords(e);
-      sharpenAt(x, y);
+      if (!tomboDragging || regMarks || sharpnessPct < 100) return;
+      const { x } = canvasCoords(e);
+      tomboDragX = Math.max(36, Math.min(ART_SIZE - 36, x - tomboDragOffsetX));
+      renderPsCanvas();
     };
-    psCanvas.onpointerup = () => {
-      psDragging = false;
+    const finishTomboDrop = () => {
+      if (!tomboDragging) return;
+      tomboDragging = false;
+      const cx = ART_SIZE / 2;
+      if (Math.abs(tomboDragX - cx) <= 26) {
+        placeTomboAtCenter();
+      } else {
+        tomboDropWarn = "もう少し中央の薄い基準線に合わせてドロップしよう！";
+        renderPsCanvas();
+      }
     };
-    psCanvas.onpointercancel = () => {
-      psDragging = false;
+    psCanvas.onpointerup = finishTomboDrop;
+    psCanvas.onpointercancel = finishTomboDrop;
+
+    // Also allow HTML5 drag-and-drop from the Tombo button onto the canvas center line
+    btnTombo.ondragstart = (e) => {
+      if (sharpnessPct < 100 || regMarks) {
+        e.preventDefault();
+        return;
+      }
+      e.dataTransfer?.setData("text/plain", "tombo");
+    };
+    psCanvas.ondragover = (e) => {
+      if (sharpnessPct >= 100 && !regMarks) {
+        e.preventDefault();
+        const { x } = canvasCoords(e);
+        tomboDragX = Math.max(36, Math.min(ART_SIZE - 36, x));
+        tomboDragging = true;
+        renderPsCanvas();
+      }
+    };
+    psCanvas.ondrop = (e) => {
+      if (sharpnessPct >= 100 && !regMarks) {
+        e.preventDefault();
+        const { x } = canvasCoords(e);
+        tomboDragX = Math.max(36, Math.min(ART_SIZE - 36, x));
+        tomboDragging = true;
+        finishTomboDrop();
+      }
     };
 
     btnTombo.onclick = () => {
-      regMarks = true;
-      game.scores.vector = Math.min(100, Math.round(sharpnessPct * 0.85 + 15));
-      if (sharpnessPct >= 100) {
-        buildFinalStencil();
-        studio.updateFilmCanvas(game.stencilCanvas, true);
-      }
+      if (sharpnessPct < 100) return;
+      tomboDropWarn = "キャンバス右側のトンボ枠を中央の薄い基準線へドラッグ＆ドロップしてください";
       renderPsCanvas();
     };
 
@@ -358,13 +485,8 @@ export function renderVectorStage({
       toolBtn.onclick = () => {
         psModal.querySelectorAll(".ps-tool").forEach((b) => b.classList.remove("active"));
         toolBtn.classList.add("active");
-        if (toolBtn.dataset.tool === "tombo") {
-          regMarks = true;
-          game.scores.vector = Math.min(100, Math.round(sharpnessPct * 0.85 + 15));
-          if (sharpnessPct >= 100) {
-            buildFinalStencil();
-            studio.updateFilmCanvas(game.stencilCanvas, true);
-          }
+        if (toolBtn.dataset.tool === "tombo" && sharpnessPct >= 100 && !regMarks) {
+          tomboDropWarn = "キャンバス上のトンボ枠を中央の薄い基準線へドラッグ＆ドロップしてください";
           renderPsCanvas();
         }
       };

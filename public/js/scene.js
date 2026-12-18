@@ -3,6 +3,13 @@ import { createHeatPressStation } from "./scene/stations/heatPress.js";
 import { createFlatTShirtGroup, createShowcaseGarmentGroup, disposeObject3D } from "./scene/garments/tshirtMesh.js";
 import { createDressedTeeGroup } from "./scene/garmentDress.js";
 import { createTShapedHairDryer, createIndustrialHeatGun } from "./scene/props/dryers.js";
+import { createWetRagAssembly, createFoldedRagStack } from "./scene/props/rag.js";
+import { createRealisticSpatula, updateViscousInkBeadGeometry } from "./scene/props/spatulaAndInk.js";
+import {
+  createFabricGripHands,
+  createCarpenterSquareHand,
+  createScreenCarryHands,
+} from "./scene/props/sprayHand.js";
 import { buildRotaryPressStation } from "./scene/stations/rotaryPress.js";
 import { buildConveyorDryer, redrawConveyorSwitchPanel } from "./scene/stations/conveyorDryer.js";
 import { buildPackingStation, updateOppBagMesh } from "./scene/stations/packing.js";
@@ -149,11 +156,11 @@ export class StudioScene {
   }
 
   _buildLights() {
-    const hemi = new THREE.HemisphereLight(0xfff8ee, 0x3b4459, 1.05);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x8a95a5, 1.28);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff3e0, 1.35);
-    key.position.set(5, 10, 7);
+    const key = new THREE.DirectionalLight(0xfffaf2, 1.4);
+    key.position.set(5, 11, 7);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.near = 1;
@@ -164,8 +171,13 @@ export class StudioScene {
     key.shadow.camera.bottom = -9;
     this.scene.add(key);
 
+    // Overhead cool-white studio softbox fill so aluminum frames & flat work surfaces stay bright and crisp
+    const overheadFill = new THREE.DirectionalLight(0xf4f8ff, 0.75);
+    overheadFill.position.set(-2.5, 12.5, 4.5);
+    this.scene.add(overheadFill);
+
     // Stronger cool rim / back-edge light so black & dark-metal equipment gets crisp silhouettes
-    const rim = new THREE.DirectionalLight(0xbfd8ff, 0.85);
+    const rim = new THREE.DirectionalLight(0xd0e4ff, 0.9);
     rim.position.set(-7, 6, -5);
     this.scene.add(rim);
 
@@ -499,13 +511,13 @@ export class StudioScene {
     const ironTex = new THREE.CanvasTexture(ironCan);
     ironTex.colorSpace = THREE.SRGBColorSpace;
 
-    // Helper: crisp visible border frame around sponge & iron plate (white default -> green on hover!)
-    const makePadOutline = (weightKey) => {
+    // Helper: crisp visible border frame around sponge & iron plate (color-coded default -> green on hover!)
+    const makePadOutline = (weightKey, defaultColor = 0xffffff) => {
       const outlineGroup = new THREE.Group();
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const mat = new THREE.MeshBasicMaterial({ color: defaultColor });
       const w = 1.29;
       const d = 1.29;
-      const t = 0.024;
+      const t = 0.028;
       const y = 0.024;
       const topBar = new THREE.Mesh(new THREE.BoxGeometry(w + t, 0.012, t), mat);
       topBar.position.set(0, y, -d / 2);
@@ -519,7 +531,70 @@ export class StudioScene {
         m.userData.weightKey = weightKey;
         outlineGroup.add(m);
       });
-      return { group: outlineGroup, mat };
+      return { group: outlineGroup, mat, defaultColor };
+    };
+
+    // Helper: floating high-contrast text + downward arrow callout sprite so sponge vs weights are unmistakable
+    const makeWeightCallout = (label, accentHex, weightKey) => {
+      const can = document.createElement("canvas");
+      can.width = 512;
+      can.height = 220;
+      const ctx = can.getContext("2d");
+
+      // Rounded pill badge
+      const rx = 20;
+      const ry = 18;
+      const rw = 472;
+      const rh = 112;
+      const r = 24;
+      ctx.beginPath();
+      ctx.moveTo(rx + r, ry);
+      ctx.lineTo(rx + rw - r, ry);
+      ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r);
+      ctx.lineTo(rx + rw, ry + rh - r);
+      ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - r, ry + rh);
+      ctx.lineTo(rx + r, ry + rh);
+      ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - r);
+      ctx.lineTo(rx, ry + r);
+      ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = accentHex;
+      ctx.stroke();
+
+      // Label text
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "900 44px 'Noto Sans JP', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, 256, ry + rh / 2 + 2);
+
+      // Bold downward pointer arrow beneath pill
+      ctx.beginPath();
+      ctx.moveTo(256, 206);
+      ctx.lineTo(212, 146);
+      ctx.lineTo(240, 146);
+      ctx.lineTo(240, 130);
+      ctx.lineTo(272, 130);
+      ctx.lineTo(272, 146);
+      ctx.lineTo(300, 146);
+      ctx.closePath();
+      ctx.fillStyle = accentHex;
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#0f172a";
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(can);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.renderOrder = 25;
+      sprite.userData.weightKey = weightKey;
+      sprite.visible = false;
+      return sprite;
     };
 
     // 1) Black Foam Sponge Pad (スポンジ) — identical dimensions to iron weight plate, porous foam texture
@@ -529,8 +604,12 @@ export class StudioScene {
     );
     this.expSponge.castShadow = true;
     this.expSponge.userData.weightKey = "sponge";
-    const spongeOutline = makePadOutline("sponge");
+    const spongeOutline = makePadOutline("sponge", 0xfbbf24);
     this.expSponge.add(spongeOutline.group);
+    const spongeCallout = makeWeightCallout("① スポンジ", "#fbbf24", "sponge");
+    spongeCallout.position.set(-0.18, 0.34, 0.15);
+    spongeCallout.scale.set(0.95, 0.41, 1);
+    this.expSponge.add(spongeCallout);
     group.add(this.expSponge);
 
     // 2) Heavy Iron Weight Plate (おもりの鉄板) — identical dimensions to sponge, brushed metal texture
@@ -540,8 +619,12 @@ export class StudioScene {
     );
     this.expIronPlate.castShadow = true;
     this.expIronPlate.userData.weightKey = "ironPlate";
-    const ironOutline = makePadOutline("ironPlate");
+    const ironOutline = makePadOutline("ironPlate", 0x38bdf8);
     this.expIronPlate.add(ironOutline.group);
+    const ironCallout = makeWeightCallout("② おもり（鉄板）", "#38bdf8", "ironPlate");
+    ironCallout.position.set(0.08, 0.34, 0.18);
+    ironCallout.scale.set(1.02, 0.44, 1);
+    this.expIronPlate.add(ironCallout);
     group.add(this.expIronPlate);
 
     this.expWeightOutlines = {
@@ -583,8 +666,17 @@ export class StudioScene {
       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 })
     );
     tankHandle.position.set(-0.1, 0.32, 0);
-    this.expWaterTank.add(tankShell, tankWater, tankCap, tankHandle);
+    const tankCallout = makeWeightCallout("③ おもり（水タンク）", "#a78bfa", "waterTank");
+    tankCallout.position.set(0, 0.62, 0.08);
+    tankCallout.scale.set(1.06, 0.45, 1);
+    this.expWaterTank.add(tankShell, tankWater, tankCap, tankHandle, tankCallout);
     group.add(this.expWaterTank);
+
+    this.expWeightCallouts = {
+      sponge: { sprite: spongeCallout, baseY: 0.34, baseScaleX: 0.95, baseScaleY: 0.41 },
+      ironPlate: { sprite: ironCallout, baseY: 0.34, baseScaleX: 1.02, baseScaleY: 0.44 },
+      waterTank: { sprite: tankCallout, baseY: 0.62, baseScaleX: 1.06, baseScaleY: 0.45 },
+    };
 
     // Under-desk storage positions vs. stacked-on-screen target positions (local to group at y=1.08)
     this.expWeightConfigs = {
@@ -634,7 +726,7 @@ export class StudioScene {
     for (const [k, item] of Object.entries(this.expWeightOutlines)) {
       const placed = Boolean(this.expWeightConfigs[k]?.placed);
       item.group.visible = !placed;
-      item.mat.color.set(k === key && !placed ? 0x22c55e : 0xffffff);
+      item.mat.color.set(k === key && !placed ? 0x22c55e : item.defaultColor ?? 0xffffff);
     }
     this.canvas.style.cursor =
       key && !this.expWeightConfigs[key]?.placed ? "pointer" : "";
@@ -720,20 +812,17 @@ export class StudioScene {
     water.position.set(1.38, 0.4, -0.35);
     group.add(water);
 
-    // 3D Folded Wet Rag (雑巾) that tracks user's rubbing on the screen!
-    this.wetRag = new THREE.Group();
-    const cloth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.07, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.95 })
-    );
-    const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.365, 0.072, 0.06),
-      new THREE.MeshStandardMaterial({ color: 0x60a5fa, roughness: 0.9 })
-    );
-    this.wetRag.add(cloth, stripe);
-    this.wetRag.position.set(0, 0.24, 0);
+    // 3D Folded Wet Rag (雑巾) with smooth mathematical cloth deformation & layered terry folds!
+    this.wetRag = createWetRagAssembly();
+    this.wetRag.position.set(0, 0.2, 0);
     this.wetRag.visible = false;
     group.add(this.wetRag);
+
+    // Reserve stack of folded cotton terry rags beside the water bucket
+    const ragStack = createFoldedRagStack(6);
+    ragStack.position.set(1.36, 0.04, 0.28);
+    ragStack.rotation.y = -0.18;
+    group.add(ragStack);
 
     // 3D Touch Hand for feeling damp spots on the developed plate (手で触れて湿り確認)
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.72 });
@@ -839,11 +928,13 @@ export class StudioScene {
   }
 
   _buildCarpenterSquare() {
-    // 曲尺（さしがね）L-shaped metal ruler with markings (supports translucent ghost afterimage!)
+    // 曲尺（さしがね）L-shaped brushed stainless steel ruler with markings (supports translucent ghost afterimage!)
     const sq = new THREE.Group();
     this.squareSteelMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      metalness: 0.82,
+      color: 0xf1f5f9,
+      emissive: 0xdbe4ee,
+      emissiveIntensity: 0.14,
+      metalness: 0.3,
       roughness: 0.22,
       transparent: true,
       opacity: 1,
@@ -871,21 +962,8 @@ export class StudioScene {
       tick.position.set(i * 0.1, 0.002, 0.045);
       sq.add(tick);
     }
-    // 3D Hand & Forearm holding the carpenter's square (曲尺を手で持つ)
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.72 });
-    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-    const hand = new THREE.Group();
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.06, 0.16), skinMat);
-    palm.position.set(0.08, 0.04, 0.08);
-    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.045, 0.11), skinMat);
-    thumb.position.set(0.0, 0.03, 0.12);
-    const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.24, 12), skinMat);
-    wrist.position.set(-0.1, 0.09, 0.18);
-    wrist.rotation.set(0.35, 0.4, Math.PI / 2.2);
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.085, 0.52, 12), sleeveMat);
-    forearm.position.set(-0.36, 0.18, 0.34);
-    forearm.rotation.set(0.35, 0.4, Math.PI / 2.2);
-    hand.add(palm, thumb, wrist, forearm);
+    // Anatomically sculpted 3D Hand & Forearm holding the carpenter's square (曲尺を手で持つ)
+    const hand = createCarpenterSquareHand();
     this.squareHand = hand;
     sq.add(hand);
 
@@ -893,27 +971,8 @@ export class StudioScene {
   }
 
   _buildFabricHands() {
-    // 3D Left & Right Hands gripping the garment edges (生地を手で持って動かす)
-    const grp = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.72 });
-    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-
-    for (const side of [-1, 1]) {
-      const h = new THREE.Group();
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.18), skinMat);
-      palm.position.set(side * 0.66, 0.055, 0.05);
-      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.045, 0.05), skinMat);
-      thumb.position.set(side * 0.56, 0.045, -0.02);
-      const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.24, 12), skinMat);
-      wrist.position.set(side * 0.84, 0.11, 0.18);
-      wrist.rotation.set(0.35, -side * 0.35, side * Math.PI / 2.3);
-      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.088, 0.5, 12), sleeveMat);
-      forearm.position.set(side * 1.12, 0.2, 0.36);
-      forearm.rotation.set(0.35, -side * 0.35, side * Math.PI / 2.3);
-      h.add(palm, thumb, wrist, forearm);
-      grp.add(h);
-    }
-    return grp;
+    // Anatomically sculpted Left & Right Hands gripping the garment edges (生地を手で持って動かす)
+    return createFabricGripHands();
   }
 
   setSquareOffset(normX, normY) {
@@ -939,8 +998,8 @@ export class StudioScene {
       // Keep carpenter's square in its exact recorded position as a translucent ghost afterimage!
       this.carpenterSquare.visible = true;
       this.squareHand.visible = false;
-      if (this.squareSteelMat) this.squareSteelMat.opacity = 0.32;
-      if (this.squareTickMat) this.squareTickMat.opacity = 0.35;
+      if (this.squareSteelMat) this.squareSteelMat.opacity = 0.42;
+      if (this.squareTickMat) this.squareTickMat.opacity = 0.48;
       this.fabricHands.visible = true;
     } else {
       this.carpenterSquare.visible = false;
@@ -1202,6 +1261,8 @@ export class StudioScene {
     this.heatPressGarment = hp.heatPressGarment;
     this.heatPressPaper = hp.heatPressPaper;
     this.heatPressPivot = hp.heatPressPivot;
+    this.heatPressCarryGroup = hp.heatPressCarryGroup;
+    this.heatPressLeverGlow = hp.heatPressLeverGlow;
     this.heatPressSteam = hp.heatPressSteam;
     this.heatPressSteamPuffs = hp.heatPressSteamPuffs;
     this.heatPressLight = hp.heatPressLight;
@@ -1440,20 +1501,9 @@ export class StudioScene {
     spTray.position.set(-0.5, 1.935, 0.36);
     group.add(spTray);
     for (let s = 0; s < 3; s++) {
-      const sp = new THREE.Group();
+      const { group: sp } = createRealisticSpatula({ withInkBlob: false });
+      sp.scale.set(0.68, 0.68, 0.68);
       sp.position.set(-0.64 + s * 0.14, 1.965, 0.36);
-      const h = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.018, 0.018, 0.18, 8),
-        new THREE.MeshStandardMaterial({ color: 0xe76f51, roughness: 0.5 })
-      );
-      h.rotation.x = Math.PI / 2;
-      h.position.z = 0.07;
-      const b = new THREE.Mesh(
-        new THREE.BoxGeometry(0.075, 0.01, 0.13),
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 })
-      );
-      b.position.z = -0.05;
-      sp.add(h, b);
       group.add(sp);
     }
 
@@ -1504,7 +1554,40 @@ export class StudioScene {
 
   _buildActiveScreen() {
     const group = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.7 });
+
+    // Brushed anodized aluminum texture for realistic metallic silkscreen frame
+    const alumCan = this._makeRectCanvas(256, 256);
+    const actx = alumCan.getContext("2d");
+    const aGrad = actx.createLinearGradient(0, 0, 256, 256);
+    aGrad.addColorStop(0, "#f8fafc");
+    aGrad.addColorStop(0.28, "#e6ecf3");
+    aGrad.addColorStop(0.54, "#ffffff");
+    aGrad.addColorStop(0.8, "#dde4ee");
+    aGrad.addColorStop(1, "#f2f6fa");
+    actx.fillStyle = aGrad;
+    actx.fillRect(0, 0, 256, 256);
+    // Subtle satin brushed extrusion lines characteristic of real anodized aluminum frames
+    for (let y = 0; y < 256; y += 2) {
+      const a = 0.03 + ((y * 19) % 11) * 0.004;
+      actx.fillStyle = y % 4 === 0 ? `rgba(255,255,255,${a * 1.4})` : `rgba(100,116,139,${a * 0.55})`;
+      actx.fillRect(0, y, 256, 1);
+    }
+    const alumTex = new THREE.CanvasTexture(alumCan);
+    alumTex.colorSpace = THREE.SRGBColorSpace;
+    alumTex.wrapS = THREE.RepeatWrapping;
+    alumTex.wrapT = THREE.RepeatWrapping;
+
+    const alumFrameMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf8fafc,
+      map: alumTex,
+      emissive: 0xdce4ee,
+      emissiveIntensity: 0.14,
+      metalness: 0.24,
+      roughness: 0.24,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.16,
+      reflectivity: 0.95,
+    });
 
     const frameW = 1.62;
     const frameH = 1.62;
@@ -1512,19 +1595,47 @@ export class StudioScene {
     const depth = 0.088;
     this.screenFrameDepth = depth;
 
-    const top = new THREE.Mesh(new THREE.BoxGeometry(frameW, bar, depth), woodMat);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(frameW, bar, depth), alumFrameMat);
     top.position.y = frameH / 2 - bar / 2;
-    const bottom = new THREE.Mesh(new THREE.BoxGeometry(frameW, bar, depth), woodMat);
+    const bottom = new THREE.Mesh(new THREE.BoxGeometry(frameW, bar, depth), alumFrameMat);
     bottom.position.y = -frameH / 2 + bar / 2;
-    const left = new THREE.Mesh(new THREE.BoxGeometry(bar, frameH - bar * 2, depth), woodMat);
+    const left = new THREE.Mesh(new THREE.BoxGeometry(bar, frameH - bar * 2, depth), alumFrameMat);
     left.position.x = -frameW / 2 + bar / 2;
-    const right = new THREE.Mesh(new THREE.BoxGeometry(bar, frameH - bar * 2, depth), woodMat);
+    const right = new THREE.Mesh(new THREE.BoxGeometry(bar, frameH - bar * 2, depth), alumFrameMat);
     right.position.x = frameW / 2 - bar / 2;
     group.add(top, bottom, left, right);
 
-    // Subtle darker inner recess walls visible when FRONT (おもて・凹みあり) faces UP!
+    // Subtle crisp metallic chamfer trim & 45-degree miter corner seams
+    const rimHighlightMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xeff4fa,
+      emissiveIntensity: 0.22,
+      metalness: 0.18,
+      roughness: 0.14,
+    });
+    const innerRimSpan = frameW - bar * 2;
+    const rimT = 0.008;
+    const rimZ = depth / 2 + 0.0012;
+    for (const [rx, ry, rw, rh] of [
+      [0, innerRimSpan / 2 + rimT / 2, innerRimSpan + rimT * 2, rimT],
+      [0, -innerRimSpan / 2 - rimT / 2, innerRimSpan + rimT * 2, rimT],
+      [-innerRimSpan / 2 - rimT / 2, 0, rimT, innerRimSpan],
+      [innerRimSpan / 2 + rimT / 2, 0, rimT, innerRimSpan],
+    ]) {
+      const trim = new THREE.Mesh(new THREE.PlaneGeometry(rw, rh), rimHighlightMat);
+      trim.position.set(rx, ry, rimZ);
+      group.add(trim);
+    }
+
+    // Subtle brushed-aluminum inner recess walls visible when FRONT (おもて・凹みあり) faces UP!
     this.screenInnerWalls = new THREE.Group();
-    const innerMat = new THREE.MeshStandardMaterial({ color: 0x8f663c, roughness: 0.85 });
+    const innerMat = new THREE.MeshStandardMaterial({
+      color: 0xd6dfe8,
+      emissive: 0xcbd5e1,
+      emissiveIntensity: 0.08,
+      metalness: 0.24,
+      roughness: 0.3,
+    });
     const innerSpan = frameW - bar * 2;
     const wallT = 0.012;
     const iwTop = new THREE.Mesh(new THREE.BoxGeometry(innerSpan, wallT, depth - 0.008), innerMat);
@@ -1538,9 +1649,19 @@ export class StudioScene {
     this.screenInnerWalls.add(iwTop, iwBot, iwLeft, iwRight);
     group.add(this.screenInnerWalls);
 
-    // Flat flush orange border overlay visible when BACK (うら・凹凸なしフラット面 / Image 2!) faces UP!
+    // Flat flush silver aluminum border overlay visible when BACK (うら・凹凸なしフラット面) faces UP!
     this.screenFlatBorder = new THREE.Group();
-    const flatBorderMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    const flatBorderMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf8fafc,
+      map: alumTex,
+      emissive: 0xdce4ee,
+      emissiveIntensity: 0.14,
+      metalness: 0.24,
+      roughness: 0.24,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.16,
+      reflectivity: 0.95,
+    });
     const fbZ = depth / 2 + 0.0005;
     const fbLeft = new THREE.Mesh(new THREE.PlaneGeometry(bar, frameH - bar * 2), flatBorderMat);
     fbLeft.position.set(-frameW / 2 + bar / 2, 0, fbZ);
@@ -1550,10 +1671,18 @@ export class StudioScene {
     this.screenFlatBorder.visible = false;
     group.add(this.screenFlatBorder);
 
-    // Interactive top & bottom wooden edge surfaces (for 22.5cm ruler + black marker marks!)
+    // Interactive top & bottom aluminum edge surfaces (for 22.5cm ruler + black marker marks!)
     this.topEdgePlane = new THREE.Mesh(
       new THREE.PlaneGeometry(frameW, bar),
-      new THREE.MeshStandardMaterial({ map: this.topEdgeTexture, roughness: 0.65 })
+      new THREE.MeshPhysicalMaterial({
+        map: this.topEdgeTexture,
+        emissive: 0xdce4ee,
+        emissiveIntensity: 0.12,
+        metalness: 0.22,
+        roughness: 0.24,
+        clearcoat: 0.82,
+        clearcoatRoughness: 0.16,
+      })
     );
     this.topEdgePlane.position.set(0, frameH / 2 - bar / 2, depth / 2 + 0.002);
     this.topEdgePlane.userData.edge = "top";
@@ -1561,7 +1690,15 @@ export class StudioScene {
 
     this.bottomEdgePlane = new THREE.Mesh(
       new THREE.PlaneGeometry(frameW, bar),
-      new THREE.MeshStandardMaterial({ map: this.bottomEdgeTexture, roughness: 0.65 })
+      new THREE.MeshPhysicalMaterial({
+        map: this.bottomEdgeTexture,
+        emissive: 0xdce4ee,
+        emissiveIntensity: 0.12,
+        metalness: 0.22,
+        roughness: 0.24,
+        clearcoat: 0.82,
+        clearcoatRoughness: 0.16,
+      })
     );
     this.bottomEdgePlane.position.set(0, -frameH / 2 + bar / 2, depth / 2 + 0.002);
     this.bottomEdgePlane.userData.edge = "bottom";
@@ -1784,13 +1921,39 @@ export class StudioScene {
       const ctx = canvas.getContext("2d");
       const w = canvas.width;
       const h = canvas.height;
-      ctx.fillStyle = "#d4a373";
+      // Bright whitish brushed silver aluminum background matching the extruded aluminum frame
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, "#f8fafc");
+      grad.addColorStop(0.32, "#e5ebf2");
+      grad.addColorStop(0.58, "#ffffff");
+      grad.addColorStop(1, "#dfe6ef");
+      ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 2) {
+        ctx.fillStyle = y % 4 === 0 ? "rgba(255,255,255,0.28)" : "rgba(100,116,139,0.05)";
+        ctx.fillRect(0, y, w, 1);
+      }
+      // Subtle diagonal 45-degree miter corner weld seams at both ends
+      ctx.strokeStyle = "rgba(71, 85, 105, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (isTop) {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(38, h);
+        ctx.moveTo(w, 0);
+        ctx.lineTo(w - 38, h);
+      } else {
+        ctx.moveTo(0, h);
+        ctx.lineTo(38, 0);
+        ctx.moveTo(w, h);
+        ctx.lineTo(w - 38, 0);
+      }
+      ctx.stroke();
 
       if (showRuler) {
-        ctx.strokeStyle = "rgba(30, 41, 59, 0.65)";
-        ctx.fillStyle = "#1e293b";
-        ctx.font = "bold 14px system-ui, sans-serif";
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 15px system-ui, sans-serif";
         ctx.textAlign = "center";
 
         // 0cm to 45cm ruler ticks (center is 22.5cm!)
@@ -1798,25 +1961,78 @@ export class StudioScene {
           const x = (cm / 45) * w;
           const isMajor = cm % 5 === 0;
           const isCenter = Math.abs(cm - 22.5) < 0.01;
-          ctx.lineWidth = isCenter ? 3 : isMajor ? 2 : 1;
-          ctx.strokeStyle = isCenter ? "#dc2626" : "rgba(30, 41, 59, 0.55)";
-          const tickLen = isCenter ? 28 : isMajor ? 20 : 10;
-          ctx.beginPath();
-          if (isTop) {
-            ctx.moveTo(x, h);
-            ctx.lineTo(x, h - tickLen);
-          } else {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, tickLen);
-          }
-          ctx.stroke();
+          const tickLen = isCenter ? 26 : isMajor ? 18 : 10;
 
           if (isCenter) {
-            ctx.fillStyle = "#b91c1c";
-            ctx.fillText("22.5cm", x, isTop ? 20 : h - 10);
-          } else if (cm === 10 || cm === 35) {
-            ctx.fillStyle = "#334155";
-            ctx.fillText(`${cm}`, x, isTop ? 20 : h - 10);
+            // High-contrast white halo + vivid red center tick
+            ctx.lineWidth = 7;
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.94)";
+            ctx.beginPath();
+            if (isTop) {
+              ctx.moveTo(x, h);
+              ctx.lineTo(x, h - tickLen);
+            } else {
+              ctx.moveTo(x, 0);
+              ctx.lineTo(x, tickLen);
+            }
+            ctx.stroke();
+
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = "#ef4444";
+            ctx.beginPath();
+            if (isTop) {
+              ctx.moveTo(x, h);
+              ctx.lineTo(x, h - tickLen);
+            } else {
+              ctx.moveTo(x, 0);
+              ctx.lineTo(x, tickLen);
+            }
+            ctx.stroke();
+
+            // Crisp high-contrast white pill badge with red border & bold red 22.5cm text
+            const pillW = 78;
+            const pillH = 22;
+            const pillX = x - pillW / 2;
+            const pillY = isTop ? 5 : h - pillH - 5;
+            const r = 6;
+            ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+            ctx.beginPath();
+            ctx.moveTo(pillX + r, pillY);
+            ctx.lineTo(pillX + pillW - r, pillY);
+            ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + r);
+            ctx.lineTo(pillX + pillW, pillY + pillH - r);
+            ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - r, pillY + pillH);
+            ctx.lineTo(pillX + r, pillY + pillH);
+            ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - r);
+            ctx.lineTo(pillX, pillY + r);
+            ctx.quadraticCurveTo(pillX, pillY, pillX + r, pillY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#ef4444";
+            ctx.stroke();
+
+            ctx.font = "900 15px system-ui, sans-serif";
+            ctx.fillStyle = "#dc2626";
+            ctx.fillText("22.5cm", x, pillY + 16);
+          } else {
+            ctx.lineWidth = isMajor ? 2 : 1;
+            ctx.strokeStyle = "rgba(15, 23, 42, 0.65)";
+            ctx.beginPath();
+            if (isTop) {
+              ctx.moveTo(x, h);
+              ctx.lineTo(x, h - tickLen);
+            } else {
+              ctx.moveTo(x, 0);
+              ctx.lineTo(x, tickLen);
+            }
+            ctx.stroke();
+
+            if (cm === 10 || cm === 35) {
+              ctx.font = "bold 14px system-ui, sans-serif";
+              ctx.fillStyle = "#0f172a";
+              ctx.fillText(`${cm}`, x, isTop ? 20 : h - 10);
+            }
           }
         }
       }
@@ -2076,7 +2292,21 @@ export class StudioScene {
   setStation(station) {
     this.state.station = station;
     // Automatically orient screen face: BACK (flat, no step) for film marking & taping; FRONT (recessed) for exposure/washout/printing/cleanup
-    this.setScreenFace(station === "film_mark" || station === "film_tape" ? "back" : "front");
+    const isFilmEdgeStation = station === "film_mark" || station === "film_tape";
+    this.setScreenFace(isFilmEdgeStation ? "back" : "front");
+    // Always clear 22.5cm ruler & marker ticks outside film_mark / film_tape so they never leak into exposure/printing/cleanup!
+    if (!isFilmEdgeStation) {
+      this.drawFrameEdgeMarks({ showRuler: false, topCm: null, bottomCm: null });
+    }
+    if (station !== "press_ink") {
+      this._lastSpatulaU = null;
+      if (this._inkWave) this._inkWave.energy = 0;
+    }
+    if (station !== "dry_heatpress") {
+      if (this.heatPressCarryGroup) this.heatPressCarryGroup.visible = false;
+      if (this.heatPressLeverGlow) this.heatPressLeverGlow.visible = false;
+      if (this.heatPressSteam) this.heatPressSteam.visible = false;
+    }
     this.showcaseGroup.visible = station === "showcase";
     this.markerPen.visible = station === "film_mark";
     if (station !== "film_tape" && station !== "exposure" && station !== "exposure_weights" && station !== "exposure_active") {
@@ -2401,7 +2631,32 @@ export class StudioScene {
     this.meshTexture.needsUpdate = true;
   }
 
+  _updateSquareContrast(garmentHex) {
+    if (!this.squareSteelMat || !this.squareTickMat) return;
+    const raw = String(garmentHex || "#f3efe6").replace("#", "");
+    const hex = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw.padEnd(6, "f").slice(0, 6);
+    const r = parseInt(hex.slice(0, 2), 16) || 0;
+    const g = parseInt(hex.slice(2, 4), 16) || 0;
+    const b = parseInt(hex.slice(4, 6), 16) || 0;
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+    if (lum >= 0.52) {
+      // Light fabric (white/ivory/beige) -> dark anodized gunmetal square (曲尺黒) with crisp white ticks!
+      this.squareSteelMat.color.set(0x2d3748);
+      if (this.squareSteelMat.emissive) this.squareSteelMat.emissive.set(0x1e293b);
+      this.squareSteelMat.emissiveIntensity = 0.12;
+      this.squareTickMat.color.set(0xf8fafc);
+    } else {
+      // Dark fabric (black/navy/charcoal) -> bright brushed silver square with crisp black ticks!
+      this.squareSteelMat.color.set(0xe2e8f0);
+      if (this.squareSteelMat.emissive) this.squareSteelMat.emissive.set(0xcbd5e1);
+      this.squareSteelMat.emissiveIntensity = 0.18;
+      this.squareTickMat.color.set(0x0f172a);
+    }
+  }
+
   resetGarmentTexture(color) {
+    this._updateSquareContrast(color);
     const ctx = this.garmentCanvas.getContext("2d");
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
@@ -2436,24 +2691,52 @@ export class StudioScene {
     ctx.fillStyle = hex;
     ctx.fillRect(0, 0, s, s);
 
-    // Glossy thick paste spiral highlights (like real silkscreen ink!)
+    // Subtle radial depth shading (slightly deeper near jar wall, glossy bright center)
+    const rg = ctx.createRadialGradient(s * 0.44, s * 0.44, 10, s / 2, s / 2, s * 0.52);
+    rg.addColorStop(0, "rgba(255, 255, 255, 0.24)");
+    rg.addColorStop(0.65, "rgba(255, 255, 255, 0.0)");
+    rg.addColorStop(1, "rgba(0, 0, 0, 0.28)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, s, s);
+
+    // Thick creamy plastisol spiral ridges (shadow groove + glossy specular crest!)
     ctx.save();
     ctx.translate(s / 2, s / 2);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.26)";
-    ctx.lineWidth = 10;
     ctx.lineCap = "round";
     for (let arm = 0; arm < 3; arm++) {
+      // Dark underside groove of the stirred paste ridge
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.18)";
+      ctx.lineWidth = 14;
       ctx.beginPath();
-      for (let t = 0.2; t < 5.2; t += 0.15) {
+      for (let t = 0.15; t < 5.6; t += 0.12) {
         const ang = t + (arm * Math.PI * 2) / 3;
-        const rad = t * 20;
-        const x = Math.cos(ang) * rad;
-        const y = Math.sin(ang) * rad;
-        if (t === 0.2) ctx.moveTo(x, y);
+        const rad = t * 20.5;
+        const x = Math.cos(ang) * rad + 2;
+        const y = Math.sin(ang) * rad + 2;
+        if (t === 0.15) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Bright wet specular highlight along the crest of the spiral
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.36)";
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (let t = 0.15; t < 5.6; t += 0.12) {
+        const ang = t + (arm * Math.PI * 2) / 3;
+        const rad = t * 20.5;
+        const x = Math.cos(ang) * rad - 1.5;
+        const y = Math.sin(ang) * rad - 1.5;
+        if (t === 0.15) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
     }
+    // Crisp wet-gloss crescent specular reflection
+    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(-28, -32, 34, 14, -0.6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
     this.inkSwirlTexture.needsUpdate = true;
   }
@@ -2488,25 +2771,49 @@ export class StudioScene {
   }
 
   setSpatulaInkEdge(u, hasInk = true) {
-    // Flip the ink-laden face of the spatula DOWNWARD onto the screen and glide left/right to deposit ink!
+    // Flip the ink-laden face of the spatula DOWNWARD onto the screen and glide left/right to deposit & spread ink!
+    const prevU = typeof this._lastSpatulaU === "number" ? this._lastSpatulaU : u;
+    const du = u - prevU;
+    this._lastSpatulaU = u;
+    const dir = Math.abs(du) > 0.002 ? Math.sign(du) : (this._inkWave?.dir || 0);
+    if (!this._inkWave) this._inkWave = { u, dir: 0, energy: 0 };
+    this._inkWave.u = u;
+    this._inkWave.dir = dir;
+    this._inkWave.energy = Math.min(1.0, this._inkWave.energy * 0.72 + Math.min(0.65, Math.abs(du) * 16 + 0.28));
+
     this.spatula.visible = true;
     this.spatulaInkBlob.visible = hasInk;
-    this.spatulaInkBlob.position.y = -0.032; // Underside (face-down) touching the screen!
-    this.spatula.position.set((u - 0.5) * 1.12, 1.49, 0.66);
+    this.spatulaInkBlob.position.y = -0.026; // Underside (face-down) touching the screen!
+    this.spatula.position.set((u - 0.5) * 1.12, 1.465, 0.67);
     this.spatula.rotation.order = "XYZ";
-    this.spatula.rotation.set(0.28, 0, 0);
+    // Subtle dynamic tilt toward the spreading direction like a real artisan spreading ink
+    this.spatula.rotation.set(0.32, dir * 0.14, -dir * 0.12);
   }
 
   setInkBeadSegments(levels) {
-    if (!this.inkBeadSegments) return;
+    if (!this.inkBeadRibbonGeo || !this.inkBeadRibbonMesh) return;
     this.inkBeadSegmentsGroup.visible = true;
-    for (let i = 0; i < this.inkBeadSegments.length; i++) {
+    if (!this._inkTargetLevels) this._inkTargetLevels = new Array(10).fill(0);
+    if (!this._inkDisplayLevels) this._inkDisplayLevels = new Array(10).fill(0);
+    let anyNonZero = false;
+    for (let i = 0; i < 10; i++) {
       const lv = levels[i] || 0;
-      const seg = this.inkBeadSegments[i];
-      seg.visible = lv > 0.05;
-      const s = 0.5 + lv * 0.75;
-      seg.scale.set(1.25 * s, 0.68 * s, 0.95 * s);
+      this._inkTargetLevels[i] = lv;
+      if (lv > 0.005) anyNonZero = true;
     }
+    if (!anyNonZero) {
+      this._inkDisplayLevels.fill(0);
+      if (this._inkWave) this._inkWave.energy = 0;
+      this.inkBeadRibbonMesh.visible = false;
+      updateViscousInkBeadGeometry(this.inkBeadRibbonGeo, this._inkDisplayLevels, this._inkWave);
+      return;
+    }
+    // Immediate partial response + smooth viscous oozing relaxation in _animate()
+    for (let i = 0; i < 10; i++) {
+      this._inkDisplayLevels[i] += (this._inkTargetLevels[i] - this._inkDisplayLevels[i]) * 0.45;
+    }
+    const visible = updateViscousInkBeadGeometry(this.inkBeadRibbonGeo, this._inkDisplayLevels, this._inkWave);
+    this.inkBeadRibbonMesh.visible = visible;
   }
 
   setSpatulaUV(u, v) {
@@ -2610,14 +2917,50 @@ export class StudioScene {
     this.dryerHeatLight.intensity = blowing ? (this.state.station === "dry_heatgun" ? 5.2 : 4.2) : 0;
   }
 
-  setHeatPressState({ garmentPlaced, closed, pressing, steam } = {}) {
+  setHeatPressState({ garmentPlaced, closed, pressing, steam, carryProgress, leverProgress } = {}) {
     if (!this.heatPressState) return;
     if (garmentPlaced !== undefined) {
-      if (this.heatPressGarment) this.heatPressGarment.visible = Boolean(garmentPlaced);
-      if (this.heatPressPaper) this.heatPressPaper.visible = Boolean(garmentPlaced);
+      const placed = Boolean(garmentPlaced);
+      if (this.heatPressGarment) this.heatPressGarment.visible = placed;
+      if (this.heatPressPaper) this.heatPressPaper.visible = placed;
+      if (this.heatPressCarryGroup) {
+        const showCarry = !placed && this.state.station === "dry_heatpress";
+        this.heatPressCarryGroup.visible = showCarry;
+        if (showCarry && carryProgress === undefined) {
+          this.heatPressCarryGroup.position.set(-0.76, 1.38, 0.74);
+        }
+      }
+      if (this.heatPressLeverGlow) {
+        this.heatPressLeverGlow.visible = placed && !closed && !pressing;
+      }
     }
-    if (closed !== undefined) this.heatPressState.closed = Boolean(closed);
-    if (pressing !== undefined) this.heatPressState.pressing = Boolean(pressing);
+    if (carryProgress !== undefined) {
+      this.heatPressState.carryProgress = carryProgress;
+      if (this.heatPressCarryGroup && carryProgress !== null) {
+        const p = Math.max(0, Math.min(1, Number(carryProgress) || 0));
+        this.heatPressCarryGroup.visible = true;
+        // Smooth parabolic slide from front-left hands onto the red silicone pad (0, 1.195, 0.08)
+        const x = -0.76 * (1 - p);
+        const z = 0.74 + (0.08 - 0.74) * p;
+        const y = 1.38 + (1.195 - 1.38) * p + Math.sin(p * Math.PI) * 0.14;
+        this.heatPressCarryGroup.position.set(x, y, z);
+      }
+    }
+    if (leverProgress !== undefined) {
+      this.heatPressState.leverProgress = leverProgress;
+    }
+    if (closed !== undefined) {
+      this.heatPressState.closed = Boolean(closed);
+      if (this.heatPressLeverGlow) {
+        this.heatPressLeverGlow.visible = Boolean(this.heatPressGarment?.visible) && !this.heatPressState.closed && !this.heatPressState.pressing;
+      }
+    }
+    if (pressing !== undefined) {
+      this.heatPressState.pressing = Boolean(pressing);
+      if (this.heatPressLeverGlow) {
+        this.heatPressLeverGlow.visible = Boolean(this.heatPressGarment?.visible) && !this.heatPressState.closed && !this.heatPressState.pressing;
+      }
+    }
     if (steam !== undefined) {
       this.heatPressState.steam = Boolean(steam);
       if (this.heatPressSteam) this.heatPressSteam.visible = Boolean(steam);
@@ -2627,14 +2970,21 @@ export class StudioScene {
     }
   }
 
-  raycastHeatPress(clientX, clientY) {
-    if (!this.heatPressGroup || !this.heatPressGroup.visible) return false;
+  raycastHeatPressPart(clientX, clientY) {
+    if (!this.heatPressGroup || !this.heatPressGroup.visible) return null;
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.heatPressGroup.children, true);
-    return hits.length > 0;
+    for (const h of hits) {
+      if (h.object.userData?.heatPressPart) return h.object.userData.heatPressPart;
+    }
+    return hits.length > 0 ? "body" : null;
+  }
+
+  raycastHeatPress(clientX, clientY) {
+    return Boolean(this.raycastHeatPressPart(clientX, clientY));
   }
 
   setDryerAnimation(mode, progress = 0) {
@@ -2644,61 +2994,7 @@ export class StudioScene {
 
   _ensureTidyHoldHands() {
     if (this.tidyHoldHands || !this.activeScreen) return;
-    const hands = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.58 });
-    const skinShadeMat = new THREE.MeshStandardMaterial({ color: 0xe2ad84, roughness: 0.65 });
-    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x3b4963, roughness: 0.8 });
-    const cuffMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
-
-    for (const sx of [-1, 1]) {
-      const h = new THREE.Group();
-      h.position.set(sx * 0.84, -0.04, 0.02);
-
-      // Sculpted rounded palm gripping the outer wooden frame rail
-      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 14), skinMat);
-      palm.scale.set(0.75, 1.15, 0.58);
-      palm.position.set(sx * 0.035, 0, 0.02);
-      h.add(palm);
-
-      // Thumb resting naturally across the top wooden edge of the frame
-      const thumbBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.06, 8, 12), skinMat);
-      thumbBase.rotation.z = sx * 1.15;
-      thumbBase.rotation.x = 0.25;
-      thumbBase.position.set(-sx * 0.02, 0.045, 0.055);
-      h.add(thumbBase);
-
-      // 4 sculpted fingers wrapping around the side & underside of the frame
-      const fingerY = [0.055, 0.018, -0.018, -0.052];
-      const fingerLen = [0.058, 0.068, 0.064, 0.05];
-      for (let i = 0; i < 4; i++) {
-        const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, fingerLen[i], 8, 10), i % 2 === 0 ? skinMat : skinShadeMat);
-        f.rotation.z = sx * 1.48;
-        f.rotation.y = -sx * 0.25;
-        f.position.set(-sx * 0.015, fingerY[i], -0.028);
-        h.add(f);
-      }
-
-      // Smooth tapered wrist + sleeve cuff + forearm
-      const wrist = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.11, 8, 14), skinMat);
-      wrist.position.set(sx * 0.06, -0.11, 0.04);
-      wrist.rotation.z = sx * 0.22;
-      wrist.rotation.x = 0.28;
-      h.add(wrist);
-
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.058, 0.055, 16), cuffMat);
-      cuff.position.set(sx * 0.085, -0.18, 0.065);
-      cuff.rotation.z = sx * 0.22;
-      cuff.rotation.x = 0.28;
-      h.add(cuff);
-
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.36, 8, 16), sleeveMat);
-      arm.position.set(sx * 0.135, -0.36, 0.125);
-      arm.rotation.z = sx * 0.22;
-      arm.rotation.x = 0.28;
-      h.add(arm);
-
-      hands.add(h);
-    }
+    const hands = createScreenCarryHands();
     hands.visible = false;
     this.tidyHoldHands = hands;
     this.activeScreen.add(hands);
@@ -2924,6 +3220,24 @@ export class StudioScene {
           cfg.obj.position.y += Math.sin(p * Math.PI) * 0.45;
         }
       }
+      if (this.expWeightCallouts) {
+        const showCallouts = this.state.station === "exposure_weights";
+        const orderKeys = ["sponge", "ironPlate", "waterTank"];
+        const nextKey = orderKeys.find((k) => !this.expWeightConfigs[k]?.placed) || null;
+        for (const k of orderKeys) {
+          const c = this.expWeightCallouts[k];
+          const placed = Boolean(this.expWeightConfigs[k]?.placed);
+          if (!c) continue;
+          c.sprite.visible = showCallouts && !placed;
+          if (c.sprite.visible) {
+            const isNext = k === nextKey;
+            const bob = isNext ? Math.sin(t * 5.2) * 0.065 : Math.sin(t * 2.4 + (k === "ironPlate" ? 1 : 2)) * 0.02;
+            const sc = isNext ? 1.08 : 0.92;
+            c.sprite.position.y = c.baseY + bob;
+            c.sprite.scale.set(c.baseScaleX * sc, c.baseScaleY * sc, 1);
+          }
+        }
+      }
     }
 
     // Smooth squeegee forward-tilt & return animation (インク馴染ませ: 手前に倒して戻す)
@@ -2934,9 +3248,17 @@ export class StudioScene {
       this.squeegee.position.z = 0.62 + wave * 0.14;
     }
 
-    // Wet rag gentle scrubbing motion
+    // Wet rag gentle scrubbing motion (soft cloth compression & tilt)
     if (this.state.ragRubbing) {
-      this.wetRag.rotation.y = Math.sin(t * 18) * 0.18;
+      this.wetRag.rotation.y = Math.sin(t * 16) * 0.16;
+      this.wetRag.rotation.x = Math.sin(t * 10.5) * 0.045;
+      this.wetRag.rotation.z = Math.cos(t * 12.2) * 0.045;
+      const squish = 1 - Math.abs(Math.sin(t * 13)) * 0.09;
+      this.wetRag.scale.set(1 + (1 - squish) * 0.35, squish, 1 + (1 - squish) * 0.35);
+    } else if (this.wetRag) {
+      this.wetRag.rotation.x *= 0.85;
+      this.wetRag.rotation.z *= 0.85;
+      this.wetRag.scale.set(1, 1, 1);
     }
 
     // Animated realistic spray adhesive mist (smooth fade-out + nozzle/index-finger press + 120 particles)
@@ -3182,9 +3504,40 @@ export class StudioScene {
       this.showcaseDisplay.rotation.y += dt * 0.7;
     }
 
+    // Real-time viscous ink spreading & settling animation ahead of the spatula
+    if (this.inkBeadRibbonGeo && this.inkBeadRibbonMesh && this.inkBeadSegmentsGroup?.visible && this._inkTargetLevels) {
+      let dirty = false;
+      const k = Math.min(1, dt * 8.5);
+      for (let i = 0; i < 10; i++) {
+        const diff = this._inkTargetLevels[i] - this._inkDisplayLevels[i];
+        if (Math.abs(diff) > 0.002) {
+          this._inkDisplayLevels[i] += diff * k;
+          dirty = true;
+        }
+      }
+      if (this._inkWave && this._inkWave.energy > 0.008) {
+        this._inkWave.energy *= Math.exp(-dt * 4.2);
+        dirty = true;
+      }
+      if (dirty) {
+        const visible = updateViscousInkBeadGeometry(this.inkBeadRibbonGeo, this._inkDisplayLevels, this._inkWave);
+        this.inkBeadRibbonMesh.visible = visible;
+      }
+    }
+
     if (this.heatPressPivot && this.heatPressState) {
-      const targetRot = this.heatPressState.closed ? 0 : -0.86;
-      this.heatPressPivot.rotation.x += (targetRot - this.heatPressPivot.rotation.x) * Math.min(1, dt * 8);
+      const lp = this.heatPressState.leverProgress;
+      const targetRot =
+        typeof lp === "number" && Number.isFinite(lp)
+          ? -0.86 * (1 - Math.max(0, Math.min(1, lp)))
+          : this.heatPressState.closed
+            ? 0
+            : -0.86;
+      const lerpSpeed = typeof lp === "number" ? 18 : 8;
+      this.heatPressPivot.rotation.x += (targetRot - this.heatPressPivot.rotation.x) * Math.min(1, dt * lerpSpeed);
+    }
+    if (this.heatPressLeverGlow && this.heatPressLeverGlow.visible) {
+      this.heatPressLeverGlow.material.opacity = 0.45 + Math.sin(t * 5.0) * 0.3;
     }
     if (this.heatPressSteam && this.heatPressSteam.visible && this.heatPressSteamPuffs) {
       for (const p of this.heatPressSteamPuffs) {

@@ -10,6 +10,7 @@ import {
   getActiveCuringStep,
   hasNextCuringStepInPass,
   getRecommendedDryerIds,
+  getRecommendedDryerReason,
   evaluateCuringResult,
   isHandheldDryer,
 } from "../curingRules.js";
@@ -84,15 +85,22 @@ export function renderDryingStage(deps) {
   const coatTag = getCoatPassTag();
   const hasNextCoatPass = curPass < getTotalCoatPasses();
   const shortDryerMeta = {
-    hairdryer: { icon: "💨", title: "ドライヤー", tag: "水性専用" },
-    heatgun: { icon: "🔥", title: "ヒートガン", tag: "薄塗り・スポット" },
-    conveyor: { icon: "🔵", title: "コンベア乾燥機", tag: "標準・本乾燥" },
-    flash: { icon: "☀", title: "フラッシュ乾燥機", tag: "厚塗り・仮乾燥" },
-    heatpress: { icon: "♨", title: "ヒートプレス機", tag: "熱圧着仕上げ" },
+    hairdryer: { title: "ドライヤー", tag: "水性専用" },
+    heatgun: { title: "ヒートガン", tag: "薄塗り・スポット" },
+    conveyor: { title: "コンベア乾燥機", tag: "標準・本乾燥" },
+    flash: { title: "フラッシュ乾燥機", tag: "厚塗り・仮乾燥" },
+    heatpress: { title: "ヒートプレス機", tag: "熱圧着仕上げ" },
   };
   const recNames = optimalDryerIds
     .map((id) => shortDryerMeta[id]?.title || DRYER_TYPES.find((d) => d.id === id)?.name || id)
     .join(" / ");
+  const recReason = getRecommendedDryerReason({
+    order: o,
+    oilThicknessId: game.oilInkThickness,
+    pass: curPass,
+    stepIndex: curStepIdx,
+  });
+  const showDryerRec = !game.artisanMode;
   const goalSummary = activeCuringStep?.label ? activeCuringStep.label : `推奨：${recNames}`;
 
   panel.innerHTML = `
@@ -111,6 +119,18 @@ export function renderDryingStage(deps) {
       ${rememberedDryerObj ? `<span style="width:100%;font-size:11px;color:#86efac;">✓ 1回目と同じ「${shortDryerMeta[rememberedDryerObj.id]?.title || rememberedDryerObj.name}」を選択中</span>` : ""}
     </div>
 
+    ${
+      showDryerRec
+        ? `
+      <!-- Recommended Dryer & Reason Card (Hidden in Artisan Mode) -->
+      <div style="padding:9px 11px;border-radius:10px;background:rgba(22,163,74,0.14);border:1px solid rgba(74,222,128,0.48);font-size:11.5px;line-height:1.5;">
+        <div style="font-weight:800;color:#86efac;margin-bottom:2px;">💡 おすすめ乾燥機：${recNames}</div>
+        <div style="color:#dcfce7;">${recReason}</div>
+      </div>
+    `
+        : ""
+    }
+
     <!-- Detailed guide hidden behind the '?' help button -->
     <div class="card-box hidden" id="dry-help-box" style="font-size:11.5px;line-height:1.55;color:#cbd5e1;border-color:rgba(251,191,36,0.5);">
       <div style="font-weight:800;color:#fde047;margin-bottom:4px;">📖 詳しい乾燥ガイド</div>
@@ -128,7 +148,7 @@ export function renderDryingStage(deps) {
       ${allowTryAll ? `<div style="margin-top:5px;color:#c4b5fd;">🧪 テスト/チュートリアル中：全機種の挙動を自由に確認できます。</div>` : ""}
     </div>
 
-    <div class="card-box" id="dryer-choices" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px;"></div>
+    <div class="card-box" id="dryer-choices" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px;padding:${showDryerRec ? "22px 8px 8px" : "8px"};"></div>
 
     <!-- Conveyor 3-Switch + 2-Speed Preset Panel -->
     <div class="card-box hidden" id="conv-switch-box">
@@ -291,10 +311,26 @@ export function renderDryingStage(deps) {
         ? "② レバーを閉じてヒートプレス圧着（165℃・12秒）を発動！"
         : "まず生地と剥離紙をセットしてください";
       game.heatPressUi = { placed: hpPlaced, running, remSec: game.heatPressUi?.remSec ?? 12 };
+      if (!running) {
+        studio.setHeatPressState({
+          garmentPlaced: hpPlaced,
+          closed: false,
+          pressing: false,
+          carryProgress: hpPlaced ? null : 0,
+          leverProgress: null,
+        });
+      }
       updateToolSwitchBar();
-      if (hpPlaced && !running) {
+      if (!hpPlaced && !running) {
         notifyStageReady(
-          "ヒートプレス準備OK！レバーを閉じて圧着しよう",
+          "手に持った生地をプレス機（赤パッド）の上へスライドして置こう！",
+          null,
+          "",
+          "prep"
+        );
+      } else if (hpPlaced && !running) {
+        notifyStageReady(
+          "生地セット完了！上部レバーを持って下までスライドしきると熱圧着スタート",
           () => btnStart.click(),
           "熱プレス発動 (Enter)",
           "prep"
@@ -350,6 +386,11 @@ export function renderDryingStage(deps) {
   function selectDryerById(dryerId) {
     if (running) return;
     game.selectedDryerId = dryerId;
+    game.hairDryActive = false;
+    game.hairDryFinishFn = null;
+    game.hpDragMode = null;
+    game.heatPressUi = { placed: false, running: false, remSec: 12, pct: 0 };
+    hpPlaced = false;
     flashPositioned = false;
     convPower = false;
     convBelt = false;
@@ -357,7 +398,11 @@ export function renderDryingStage(deps) {
     studio.setFlashOverPlaten(false);
     studio.setConveyorSwitches({ power: false, belt: false, heat: false });
     studio.setStation(`dry_${dryerId}`);
+    studio.setHeatPressState({ garmentPlaced: false, closed: false, pressing: false, steam: false });
     studio.setDryerAnimation(null, 0);
+    if (isHandheldDryer(dryerId)) {
+      studio.setHandDryerUV(0.5, 0.5, false);
+    }
     panel.querySelector("#dryer-progress-box").classList.add("hidden");
     btnTryAnother.classList.add("hidden");
     renderDryerCards();
@@ -379,15 +424,33 @@ export function renderDryingStage(deps) {
   function renderDryerCards() {
     wrap.innerHTML = "";
     allowedDryers.forEach((d) => {
-      const meta = shortDryerMeta[d.id] || { icon: "🔥", title: d.name, tag: "" };
+      const meta = shortDryerMeta[d.id] || { title: d.name, tag: "" };
+      const isRec = showDryerRec && optimalDryerIds.includes(d.id);
+      const cell = document.createElement("div");
+      cell.className = "dry-rec-wrap";
+      cell.style.width = "100%";
+      if (isRec) {
+        const bubble = document.createElement("span");
+        bubble.className = "dry-rec-bubble";
+        bubble.textContent = "おすすめ！";
+        cell.appendChild(bubble);
+      }
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "choice-btn" + (game.selectedDryerId === d.id ? " selected" : "");
+      btn.className =
+        "choice-btn" +
+        (game.selectedDryerId === d.id ? " selected" : "") +
+        (isRec ? " dry-rec-btn" : "");
       btn.style.padding = "8px 10px";
+      btn.style.width = "100%";
       btn.disabled = running;
-      btn.innerHTML = `<strong style="font-size:12.5px;">${meta.icon} ${meta.title}</strong><br /><span style="color:#9ca3af;font-size:10.5px;">${meta.tag}</span>`;
+      btn.innerHTML = `
+        <strong style="font-size:12.5px;">${meta.title}</strong><br />
+        <span style="color:${isRec && game.selectedDryerId === d.id ? "#052e16" : "#9ca3af"};font-size:10.5px;font-weight:${isRec ? "700" : "400"};">${meta.tag}</span>
+      `;
       btn.addEventListener("click", () => selectDryerById(d.id));
-      wrap.appendChild(btn);
+      cell.appendChild(btn);
+      wrap.appendChild(cell);
     });
     updateDryerActionButtons();
   }
@@ -448,6 +511,9 @@ export function renderDryingStage(deps) {
       btnMoveFlash.click();
     } else if (action === "adj" && flashPositioned) {
       adjustFlashTimer(delta);
+    } else if (action === "set" && flashPositioned) {
+      flashTimerSec = Math.max(5, Math.min(30, Math.round(Number(delta) || 15)));
+      updateDryerActionButtons();
     } else if (action === "start" && flashPositioned) {
       btnStart.click();
     } else if (action === "click3d") {
@@ -460,6 +526,9 @@ export function renderDryingStage(deps) {
     stopDryerTimer();
     running = false;
     game.dryRunning = false;
+    game.hpDragMode = null;
+    game.heatPressUi = { placed: false, running: false, remSec: 12, pct: 0 };
+    hpPlaced = false;
     flashPositioned = false;
     convPower = false;
     convBelt = false;
@@ -467,6 +536,7 @@ export function renderDryingStage(deps) {
     studio.setFlashOverPlaten(false);
     studio.setConveyorSwitches({ power: false, belt: false, heat: false });
     studio.setStation(`dry_${game.selectedDryerId}`);
+    studio.setHeatPressState({ garmentPlaced: false, closed: false, pressing: false, steam: false });
     panel.querySelector("#dryer-progress-box").classList.add("hidden");
     btnTryAnother.classList.add("hidden");
     renderDryerCards();
@@ -498,7 +568,7 @@ export function renderDryingStage(deps) {
     if (dryer.id === "conveyor") studio.setConveyorSwitches({ power: true, belt: true, heat: true });
     if (dryer.id === "heatpress") {
       studio.setHeatPressState({ garmentPlaced: true, closed: true, pressing: true, steam: false });
-      game.heatPressUi = { placed: true, running: true, remSec: 12 };
+      game.heatPressUi = { placed: true, running: true, remSec: 12, pct: 0 };
       updateToolSwitchBar();
     }
 
@@ -545,7 +615,7 @@ export function renderDryingStage(deps) {
       if (dryer.id === "heatpress") {
         // Automatically swing clamshell open (Right reference image) with rising steam!
         studio.setHeatPressState({ garmentPlaced: true, closed: false, pressing: false, steam: true });
-        game.heatPressUi = { placed: true, running: false, remSec: 0 };
+        game.heatPressUi = { placed: true, running: false, remSec: 0, pct: 100 };
         updateToolSwitchBar();
       }
       const rightNames = evalRes.recommendedIds
@@ -571,6 +641,12 @@ export function renderDryingStage(deps) {
 
       const avgPull =
         game.printQualityList.reduce((a, b) => a + b, 0) / Math.max(1, game.printQualityList.length);
+      game.lastDryingSummary = {
+        isRightDryer: Boolean(evalRes.isRightDryer && evalRes.warnings.length === 0),
+        dryerName: shortDryerMeta[dryer.id]?.title || dryer.name,
+        recommendedNames: rightNames,
+        warnings: evalRes.warnings.slice(),
+      };
       game.scores.print = Math.min(
         100,
         Math.round(
@@ -651,26 +727,37 @@ export function renderDryingStage(deps) {
           : "手に持ったドライヤーをドラッグで動かし、プリントされたデザイン全体を乾かそう！"
       );
       const G = 12;
-      const sctx = game.printableStencil.getContext("2d", { willReadFrequently: true });
-      const img = sctx.getImageData(0, 0, ART_SIZE, ART_SIZE).data;
       game.hairDryMask = new Uint8Array(G * G);
       game.hairDryTotal = 0;
       game.hairDryCleared = 0;
-      const cellPx = ART_SIZE / G;
-      for (let gy = 0; gy < G; gy++) {
-        for (let gx = 0; gx < G; gx++) {
-          let hasInk = false;
-          for (let py = 0; py < cellPx && !hasInk; py += 4) {
-            for (let px = 0; px < cellPx; px += 4) {
-              const x = Math.floor(gx * cellPx + px);
-              const y = Math.floor(gy * cellPx + py);
-              if (img[(y * ART_SIZE + x) * 4 + 3] > 80) {
-                hasInk = true;
-                break;
+      if (game.printableStencil && typeof game.printableStencil.getContext === "function") {
+        const sctx = game.printableStencil.getContext("2d", { willReadFrequently: true });
+        const img = sctx.getImageData(0, 0, ART_SIZE, ART_SIZE).data;
+        const cellPx = ART_SIZE / G;
+        for (let gy = 0; gy < G; gy++) {
+          for (let gx = 0; gx < G; gx++) {
+            let hasInk = false;
+            for (let py = 0; py < cellPx && !hasInk; py += 4) {
+              for (let px = 0; px < cellPx; px += 4) {
+                const x = Math.floor(gx * cellPx + px);
+                const y = Math.floor(gy * cellPx + py);
+                if (img[(y * ART_SIZE + x) * 4 + 3] > 80) {
+                  hasInk = true;
+                  break;
+                }
               }
             }
+            if (hasInk) {
+              game.hairDryMask[gy * G + gx] = 1;
+              game.hairDryTotal++;
+            }
           }
-          if (hasInk) {
+        }
+      }
+      // Fallback centered print area if stencil buffer was empty (e.g., DEV jump directly to drying)
+      if (game.hairDryTotal === 0) {
+        for (let gy = 3; gy <= 8; gy++) {
+          for (let gx = 3; gx <= 8; gx++) {
             game.hairDryMask[gy * G + gx] = 1;
             game.hairDryTotal++;
           }
@@ -718,10 +805,8 @@ export function renderDryingStage(deps) {
 
       if (dryer.id === "heatpress") {
         const rem = Math.max(0, Math.ceil((1 - clamped) * 12));
-        if (!game.heatPressUi || game.heatPressUi.remSec !== rem) {
-          game.heatPressUi = { placed: true, running: true, remSec: rem };
-          updateToolSwitchBar();
-        }
+        game.heatPressUi = { placed: true, running: true, remSec: rem, pct };
+        updateToolSwitchBar();
       }
 
       if (progress >= 1) {

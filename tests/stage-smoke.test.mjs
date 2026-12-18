@@ -101,7 +101,7 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
     stripModuleLines(curingRulesCode) +
       "\n" +
       stripModuleLines(ordersCode) +
-      "\nreturn { ORDERS, INK_PALETTE, DRYER_TYPES, OIL_THICKNESS_OPTIONS, getAvailableDryers, getRecommendedOilThickness, getActiveCuringStep, hasNextCuringStepInPass, getRecommendedDryerIds, getRecommendedDryerId, evaluateCuringResult, isHandheldDryer, evaluateQuote, computeQuoteAssessmentProfile, orderRequiresInkMix };"
+      "\nreturn { ORDERS, INK_PALETTE, DRYER_TYPES, OIL_THICKNESS_OPTIONS, getAvailableDryers, getRecommendedOilThickness, getActiveCuringStep, hasNextCuringStepInPass, getRecommendedDryerIds, getRecommendedDryerId, getRecommendedDryerReason, evaluateCuringResult, isHandheldDryer, evaluateQuote, computeQuoteAssessmentProfile, orderRequiresInkMix };"
   )();
 
   const stubCanvas = makeEl("stub-canvas");
@@ -156,6 +156,7 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
     fetchLeaderboard: async () => ({ leaderboard: [] }),
     submitScore: async () => ({ ok: true, source: "local" }),
     createBottomProgressGauge: () => ({ show: () => {}, hide: () => {} }),
+    createFlashClockTimer: () => ({ update: () => {}, hide: () => {} }),
     CollectionModelViewer: class {
       showItem() {}
       setActive() {}

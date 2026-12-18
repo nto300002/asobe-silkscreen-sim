@@ -1,7 +1,7 @@
 {
   "spec_version": "1.0",
   "id": "title-entry",
-  "status": "draft",
+  "status": "locked",
   "purpose": "初期タイトル画面に4つの案件カードとローカル環境限定のテストモード動線が必ず表示され、構文エラーや削除による欠落を防ぐ",
   "source_doc": "README.md",
   "types": {

@@ -18,6 +18,7 @@ import {
   hasNextCuringStepInPass,
   getRecommendedDryerIds,
   getRecommendedDryerId,
+  getRecommendedDryerReason,
   evaluateCuringResult,
 } from "./curingRules.js";
 
@@ -31,6 +32,7 @@ export {
   hasNextCuringStepInPass,
   getRecommendedDryerIds,
   getRecommendedDryerId,
+  getRecommendedDryerReason,
   evaluateCuringResult,
 };
 

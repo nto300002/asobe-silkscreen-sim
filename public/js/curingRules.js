@@ -190,3 +190,40 @@ export function evaluateCuringResult({
     effectiveThick,
   };
 }
+
+/**
+ * Returns a concise human-readable reason explaining WHY the recommended dryer(s)
+ * should be chosen for this order / thickness / curing step (hidden in Artisan Mode).
+ */
+export function getRecommendedDryerReason({ order, oilThicknessId = null, pass = 1, stepIndex = 0 }) {
+  if (!order || order.inkType === "water") {
+    return "水性インクは熱風で水分を飛ばして定着させるため、ドライヤーが最適です。";
+  }
+  const activeStep = getActiveCuringStep(order, pass, stepIndex);
+  const recIds = getRecommendedDryerIds(order, oilThicknessId, pass, stepIndex);
+  const primary = recIds[0];
+  const effectiveThick =
+    OIL_THICKNESS_OPTIONS.find((x) => x.id === oilThicknessId) || getRecommendedOilThickness(order);
+
+  if (activeStep?.role === "press" || primary === "heatpress") {
+    return "仮乾燥のあとに熱と圧力を同時にかけることで、摩擦や洗濯に強い高耐久仕上げになります。";
+  }
+  if (activeStep?.role === "flash") {
+    return "次の工程（重ね刷り／ヒートプレス）でインクが滲まないよう、まず表面をフラッシュ乾燥で仮硬化させます。";
+  }
+  if (order.inkEffect === "puff_thick") {
+    return "発泡インクを芯まで均一に膨らませるため、コンベア乾燥機の「低速 165℃」モードが必須です。";
+  }
+  if (recIds.includes("conveyor") && recIds.includes("flash")) {
+    return "厚手の重ね刷り本乾燥のため、フラッシュ乾燥機またはコンベア乾燥機（低速165℃）で芯まで定着させます。";
+  }
+  if (primary === "heatgun") {
+    return order.absorption === "non_absorbent"
+      ? "薄塗り・非吸収素材（ポリエステル等）は過熱や剥がれを防ぐため、ヒートガンで素早く定着させます。"
+      : "薄塗りの油性インクは小回りの利くヒートガンで均一に熱を当てるのが最適です。";
+  }
+  if (primary === "flash") {
+    return `厚塗り（${order.thicknessLabel || effectiveThick.label}）の油性インクは層が厚いため、フラッシュ乾燥機でしっかり熱を入れて定着させます。`;
+  }
+  return `標準塗り（${order.thicknessLabel || effectiveThick.label}）の油性インクは、一定温度のコンベア乾燥機でムラなく本乾燥させるのが最適です。`;
+}

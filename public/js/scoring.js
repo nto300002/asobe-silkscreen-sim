@@ -4,10 +4,10 @@
  */
 
 export const SCORE_WEIGHTS = Object.freeze({
-  quote: 0.2,
-  vector: 0.15,
-  plate: 0.25,
-  print: 0.25,
+  quote: 0.0,
+  vector: 0.2,
+  plate: 0.3,
+  print: 0.35,
   cleanup: 0.15,
 });
 

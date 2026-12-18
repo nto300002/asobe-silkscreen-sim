@@ -9,6 +9,10 @@ import {
   buildPrintableStencil,
 } from "./artwork.js";
 import { ORDERS } from "./orders.js";
+import { DTF_DEV_ORDERS, isDtfOrder } from "./dtfRules.js";
+import { DEV_STAGES_DTF, createDtfTestController } from "./stages/dtfController.js";
+
+export { DEV_STAGES_DTF };
 
 export const DEV_STAGES = [
   { label: "1.見積り", step: "quote" },
@@ -66,6 +70,45 @@ export function createDevTools(deps) {
   const devBar = document.getElementById("dev-bar");
   const devOrderSelect = document.getElementById("dev-order-select");
   const devStageBtns = document.getElementById("dev-stage-btns");
+  const dtfOrders = typeof DTF_DEV_ORDERS !== "undefined" ? DTF_DEV_ORDERS : [];
+  const checkIsDtf = typeof isDtfOrder === "function" ? isDtfOrder : () => false;
+  const dtfStagesList = typeof DEV_STAGES_DTF !== "undefined" ? DEV_STAGES_DTF : [];
+  const allDevOrders = [...ORDERS, ...dtfOrders];
+
+  const dtfCtrl =
+    typeof createDtfTestController === "function"
+      ? createDtfTestController({
+          game,
+          studio,
+          showTitleOverlay,
+          setGuideHidden,
+          onStepChange: (dtfStep) => {
+            devStageBtns?.querySelectorAll(".dev-stage-btn").forEach((b) => {
+              b.classList.toggle("active", b.dataset.step === dtfStep);
+            });
+          },
+        })
+      : { startDtfOrder() {}, jumpToDtfStep() {}, triggerDtfTrouble() {}, cleanup() {} };
+
+  function getSelectedDevOrder() {
+    return allDevOrders[Number(devOrderSelect?.value)] || ORDERS[0];
+  }
+
+  function renderDevStageButtons(order) {
+    if (!devStageBtns) return;
+    const stages = checkIsDtf(order) ? dtfStagesList : DEV_STAGES;
+    devStageBtns.innerHTML = "";
+    stages.forEach((st) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dev-stage-btn";
+      b.textContent = st.label;
+      b.dataset.step = st.step;
+      if (st.sub) b.dataset.sub = st.sub;
+      b.addEventListener("click", () => jumpToDevStage(st.step, st.sub || null));
+      devStageBtns.appendChild(b);
+    });
+  }
 
   function seedDevPrerequisites(order, targetStep, targetSub) {
     const sharp = document.createElement("canvas");
@@ -123,6 +166,13 @@ export function createDevTools(deps) {
     if (!game.order) {
       startOrder(ORDERS[0]);
     }
+    if (checkIsDtf(game.order)) {
+      cleanupActiveStage();
+      const target = String(step || "").startsWith("dtf_") ? step : "dtf_quote";
+      dtfCtrl.jumpToDtfStep(game.order, target);
+      return;
+    }
+    dtfCtrl.cleanup();
     cleanupActiveStage();
     seedDevPrerequisites(game.order, step, sub);
 
@@ -244,52 +294,65 @@ export function createDevTools(deps) {
 
     if (devOrderSelect) {
       devOrderSelect.innerHTML = "";
-      ORDERS.forEach((o, idx) => {
+      allDevOrders.forEach((o, idx) => {
         const opt = document.createElement("option");
         opt.value = String(idx);
-        opt.textContent = `${o.clientAvatar} ${o.title} (${o.inkTypeLabel})`;
+        opt.textContent = checkIsDtf(o)
+          ? `[🧪DTF TEST] ${o.clientAvatar} ${o.title} (${o.inkTypeLabel})`
+          : `${o.clientAvatar} ${o.title} (${o.inkTypeLabel})`;
         devOrderSelect.appendChild(opt);
       });
     }
 
-    if (devStageBtns) {
-      devStageBtns.innerHTML = "";
-      DEV_STAGES.forEach((st) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "dev-stage-btn";
-        b.textContent = st.label;
-        b.dataset.step = st.step;
-        if (st.sub) b.dataset.sub = st.sub;
-        b.addEventListener("click", () => jumpToDevStage(st.step, st.sub || null));
-        devStageBtns.appendChild(b);
-      });
-    }
+    renderDevStageButtons(ORDERS[0]);
 
     devOrderSelect?.addEventListener("change", () => {
-      const order = ORDERS[Number(devOrderSelect.value)] || ORDERS[0];
-      const curStep = game.step || "vector";
+      const order = getSelectedDevOrder();
+      renderDevStageButtons(order);
+      devBar?.classList.remove("hidden");
+      if (checkIsDtf(order)) {
+        cleanupActiveStage();
+        dtfCtrl.startDtfOrder(order, "dtf_quote");
+        return;
+      }
+      dtfCtrl.cleanup();
+      const curStep = String(game.step || "").startsWith("dtf_") ? "vector" : game.step || "vector";
       const curSub = curStep === "print" ? game.printSubstep : curStep === "cleanup" ? game.cleanupSubstep : null;
       startOrder(order);
-      devBar?.classList.remove("hidden");
       jumpToDevStage(curStep, curSub);
     });
 
     document.getElementById("btn-open-dev-test")?.addEventListener("click", () => {
       onDevTestActiveChange(true);
-      const order = ORDERS[Number(devOrderSelect?.value)] || ORDERS[0];
-      startOrder(order);
+      const order = getSelectedDevOrder();
+      renderDevStageButtons(order);
       devBar?.classList.remove("hidden");
+      if (checkIsDtf(order)) {
+        cleanupActiveStage();
+        dtfCtrl.startDtfOrder(order, "dtf_quote");
+        return;
+      }
+      dtfCtrl.cleanup();
+      startOrder(order);
       jumpToDevStage("vector");
     });
 
     document.getElementById("dev-btn-exit")?.addEventListener("click", () => {
+      dtfCtrl.cleanup();
       onDevTestActiveChange(false);
       devBar?.classList.add("hidden");
       showTitleOverlay();
     });
 
     function triggerDevPrintTrouble({ clog = false, bleed = false, faded = false }) {
+      if (checkIsDtf(game.order)) {
+        dtfCtrl.triggerDtfTrouble(game.order, {
+          nozzle: clog,
+          bleed,
+          earlyPeel: faded,
+        });
+        return;
+      }
       jumpToDevStage("print", "squeegee");
       game.sqInspecting = true;
       game.sqViewingScreen = false;

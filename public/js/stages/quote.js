@@ -32,6 +32,36 @@ export function renderQuoteStage({
   const defaultPlate = 8000;
   const defaultUnit = Math.round((o.idealQuote - defaultPlate) / o.quantity / 50) * 50;
 
+  const quotePresets = [
+    {
+      id: "easy",
+      label: "Easy",
+      sub: "相場・安心査定",
+      colorClass: "gm-preset-easy",
+      plate: defaultPlate,
+      unit: defaultUnit,
+    },
+    {
+      id: "normal",
+      label: "Normal",
+      sub: "予算目安・やや厳格",
+      colorClass: "gm-preset-normal",
+      plate: defaultPlate,
+      unit: Math.max(defaultUnit + 50, Math.round((o.idealQuote * 1.14 - defaultPlate) / o.quantity / 50) * 50),
+    },
+    {
+      id: "hard",
+      label: "Hard",
+      sub: "高単価・超厳格",
+      colorClass: "gm-preset-hard",
+      plate: defaultPlate + 2000,
+      unit: Math.max(
+        defaultUnit + 100,
+        Math.round((o.idealQuote * 1.28 - (defaultPlate + 2000)) / o.quantity / 50) * 50
+      ),
+    },
+  ];
+
   let plateFee = defaultPlate;
   let unitPrice = defaultUnit;
   let quoteHelpOpen = false;
@@ -146,67 +176,55 @@ export function renderQuoteStage({
 
     pcQuoteBody.innerHTML = `
       <div class="gm-subject-row">
-        <h3>【お見積り依頼】${escapeHtml(o.title)}（${o.quantity}枚）</h3>
-        <span class="gm-chip">受信トレイ</span>
+        <h3>${escapeHtml(o.title)}（${o.quantity}枚）</h3>
         <span class="gm-chip gm-chip-blue">${o.inkTypeLabel} / ${o.thicknessLabel}</span>
       </div>
 
-      <!-- Message 1: Client Initial Inquiry -->
-      <div class="gm-msg">
+      <!-- Minimal Single-Line Client Message -->
+      <div class="gm-msg gm-msg-client-highlight">
         <div class="gm-msg-avatar">${o.clientAvatar}</div>
         <div class="gm-msg-main">
           <div class="gm-msg-meta">
-            <span class="gm-msg-sender">${o.clientName} <span class="gm-msg-addr">&lt;${clientEmail}&gt;</span></span>
-            <span class="gm-msg-time">10:12 (8分前)</span>
-          </div>
-          <div style="font-size:11px;color:#6b7280;margin-bottom:6px;">To: ${studioName} ▾</div>
-          <div class="gm-msg-body">${o.greeting}</div>
-        </div>
-      </div>
-
-      <!-- Message 2: Studio's Market Price Context -->
-      <div class="gm-msg">
-        <div class="gm-msg-avatar gm-msg-avatar-me">工</div>
-        <div class="gm-msg-main">
-          <div class="gm-msg-meta">
-            <span class="gm-msg-sender">${studioName} <span class="gm-msg-addr">&lt;info@asobe-studio.jp&gt;</span></span>
-            <span class="gm-msg-time">10:15 (5分前)</span>
-          </div>
-          <div class="gm-msg-body">
-            お問い合わせありがとうございます！<strong>${o.garmentLabel}（${o.quantity}枚）</strong>の一般的な相場は、
-            製版代 <strong>¥${defaultPlate.toLocaleString()}</strong>・印刷単価 <strong>¥${defaultUnit.toLocaleString()}</strong>
-            （合計 <strong>¥${defaultTotal.toLocaleString()}</strong> 前後）となっております。ご予算やご希望のクオリティ感をお聞かせください。
-          </div>
-        </div>
-      </div>
-
-      <!-- Message 3: Client's Market Expectation & Strictness Note -->
-      <div class="gm-msg" style="background:rgba(56,189,248,0.1);border-radius:10px;padding:10px 12px;border:1px solid rgba(56,189,248,0.32);">
-        <div class="gm-msg-avatar">${o.clientAvatar}</div>
-        <div class="gm-msg-main">
-          <div class="gm-msg-meta">
-            <span class="gm-msg-sender">${o.clientName} <span class="gm-msg-addr">&lt;${clientEmail}&gt;</span></span>
-            <span class="gm-msg-time">10:18 (新着)</span>
+            <span class="gm-msg-sender">${o.clientName}</span>
+            <span class="gm-msg-time">10:18</span>
           </div>
           <div class="gm-msg-body" style="color:#e0f2fe;">
-            相場のご案内ありがとうございます！こちらとしては <strong>¥${o.budget.toLocaleString()} 前後</strong> を目安に考えています。
-            相場より高めの価格でも仕上がりが完璧ならお願いしたいですが、<strong>金額が高いぶん納品時の検品・評価は厳しめに見させていただきます</strong>ね！正式なお見積書をお待ちしています。
+            <span class="gm-hl-cyan">${o.garmentLabel} ${o.quantity}枚</span>をお願いします。予算目安は <span class="gm-hl-budget">¥${o.budget.toLocaleString()}</span> です（高単価ほど査定厳しめ）。
           </div>
         </div>
       </div>
 
-      <!-- Unified Single-Screen Estimate Sheet -->
+      <!-- Unified Minimal Estimate Sheet -->
       <div class="gm-reply-composer">
         <div class="gm-reply-header">
-          <span>📄 <strong>御見積書（${o.title} / ${o.quantity}枚）</strong></span>
+          <span>📄 <strong>御見積書</strong></span>
           <button class="btn btn-ghost btn-sm" id="pc-q-reset-default" type="button" style="padding:3px 9px;font-size:11px;">基準額に戻す</button>
         </div>
 
-        <div id="pc-estimate-inputs" class="${quoteHelpOpen ? "gm-step-highlight" : ""}" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:4px;">
+        <div class="gm-preset-row" id="pc-q-presets" role="group" aria-label="難易度・価格帯プリセット">
+          ${quotePresets
+            .map((pr) => {
+              const prTotal = pr.plate + pr.unit * o.quantity;
+              const prProf = computeQuoteAssessmentProfile(o, prTotal);
+              const active = plateFee === pr.plate && unitPrice === pr.unit;
+              return `
+              <button class="gm-preset-btn ${pr.colorClass} ${active ? "active" : ""}" data-preset="${pr.id}" type="button">
+                <span class="gm-preset-top">
+                  <strong>${pr.label}</strong>
+                  <span class="gm-preset-price">¥${prTotal.toLocaleString()}</span>
+                </span>
+                <span class="gm-preset-sub">目標 ${prProf.targetScore}点〜</span>
+              </button>
+            `;
+            })
+            .join("")}
+        </div>
+
+        <div id="pc-estimate-inputs" class="${quoteHelpOpen ? "gm-step-highlight" : ""}" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:2px;">
           <div class="gm-estimate-row">
             <div>
               <div style="font-size:13px;font-weight:700;color:#f8fafc;">製版代</div>
-              <div style="font-size:11px;color:#94a3b8;">基準額：¥${defaultPlate.toLocaleString()}</div>
+              <div style="font-size:11px;color:#94a3b8;">基準 ¥${defaultPlate.toLocaleString()}</div>
             </div>
             <label style="display:inline-flex;align-items:center;gap:5px;">
               <span style="color:#94a3b8;font-weight:700;">¥</span>
@@ -216,8 +234,8 @@ export function renderQuoteStage({
 
           <div class="gm-estimate-row">
             <div>
-              <div style="font-size:13px;font-weight:700;color:#f8fafc;">印刷単価（×${o.quantity}枚）</div>
-              <div style="font-size:11px;color:#94a3b8;">基準単価：¥${defaultUnit.toLocaleString()}</div>
+              <div style="font-size:13px;font-weight:700;color:#f8fafc;">印刷単価（×${o.quantity}）</div>
+              <div style="font-size:11px;color:#94a3b8;">基準 ¥${defaultUnit.toLocaleString()}</div>
             </div>
             <label style="display:inline-flex;align-items:center;gap:5px;">
               <span style="color:#94a3b8;font-weight:700;">¥</span>
@@ -226,19 +244,16 @@ export function renderQuoteStage({
           </div>
         </div>
 
-        <div class="gm-quote-summary" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.22);font-size:12.5px;">
-          <span>お見積り合計：<strong id="pc-q-total" style="font-size:16px;color:#ffffff;">¥${total.toLocaleString()}</strong></span>
-          <span>資材原価：¥${o.materialCost.toLocaleString()}</span>
-          <span>見込み粗利：<strong id="pc-q-profit" style="color:${estProfit > 5000 ? "#4ade80" : "#f87171"}">¥${estProfit.toLocaleString()}</strong></span>
-          <span style="width:100%;padding-top:6px;border-top:1px solid rgba(148,163,184,0.18);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;">
-            <span>🎯 顧客期待スコア（評判UPライン）：<strong id="pc-q-target" style="color:${prof.tierColor};">${prof.targetScore}点以上</strong></span>
-            <span>⚖ 査定厳しさ：<strong id="pc-q-strict" style="color:${prof.tierColor};">${prof.strictness}倍（${prof.tierLabel}）</strong></span>
-          </span>
+        <div class="gm-quote-summary" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.22);font-size:12.5px;">
+          <span>合計：<strong id="pc-q-total" style="font-size:15px;color:#ffffff;">¥${total.toLocaleString()}</strong></span>
+          <span>粗利：<strong id="pc-q-profit" style="color:${estProfit > 5000 ? "#4ade80" : "#f87171"}">¥${estProfit.toLocaleString()}</strong></span>
+          <span>🎯 目標：<strong id="pc-q-target" style="color:${prof.tierColor};">${prof.targetScore}点〜</strong></span>
+          <span>⚖ 査定：<strong id="pc-q-strict" style="color:${prof.tierColor};">${prof.strictness}倍</strong></span>
         </div>
 
         <div class="gm-send-row">
           <button class="gm-send-btn" id="pc-btn-send-quote" type="button">
-            見積書を送信して受注する ➤ (Enter)
+            見積書を送信して受注 (Enter)
           </button>
           <span id="pc-quote-feedback" style="font-size:12px;font-weight:700;color:#fde047;"></span>
         </div>
@@ -262,14 +277,30 @@ export function renderQuoteStage({
         profitEl.style.color = nextProfit > 5000 ? "#4ade80" : "#f87171";
       }
       if (targetEl) {
-        targetEl.textContent = `${nextProf.targetScore}点以上`;
+        targetEl.textContent = `${nextProf.targetScore}点〜`;
         targetEl.style.color = nextProf.tierColor;
       }
       if (strictEl) {
-        strictEl.textContent = `${nextProf.strictness}倍（${nextProf.tierLabel}）`;
+        strictEl.textContent = `${nextProf.strictness}倍`;
         strictEl.style.color = nextProf.tierColor;
       }
+      pcQuoteBody.querySelectorAll(".gm-preset-btn").forEach((btn) => {
+        const pr = quotePresets.find((x) => x.id === btn.dataset.preset);
+        btn.classList.toggle("active", Boolean(pr && plateFee === pr.plate && unitPrice === pr.unit));
+      });
     };
+
+    pcQuoteBody.querySelectorAll(".gm-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pr = quotePresets.find((x) => x.id === btn.dataset.preset);
+        if (!pr) return;
+        plateFee = pr.plate;
+        unitPrice = pr.unit;
+        plateNumInput.value = String(pr.plate);
+        unitNumInput.value = String(pr.unit);
+        syncQuoteLiveUI();
+      });
+    });
 
     plateNumInput.addEventListener("input", (e) => {
       const raw = Number(e.target.value);

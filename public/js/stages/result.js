@@ -71,6 +71,12 @@ export function renderResultStage({
 
   const st = computeHourlyWageStats();
   const printTimeJp = formatRealTimeJp(st.totalSec);
+  const drySum = game.lastDryingSummary;
+  const dryBadgeHtml = drySum
+    ? drySum.isRightDryer
+      ? ` <span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(34,197,94,0.2);color:#86efac;border:1px solid rgba(74,222,128,0.45);font-weight:700;margin-left:4px;">✓ 乾燥OK（${drySum.dryerName}）</span>`
+      : ` <span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(248,113,113,0.2);color:#fca5a5;border:1px solid rgba(248,113,113,0.45);font-weight:700;margin-left:4px;">⚠ 乾燥ミスマッチ（推奨: ${drySum.recommendedNames}）</span>`
+    : "";
 
   panel.innerHTML = `
     <div class="panel-eyebrow">STEP 8 / 8 • 納品 & 顧客評価</div>
@@ -102,10 +108,9 @@ export function renderResultStage({
 
     <div class="card-box">
       <div class="score-grid">
-        <span>見積もり (20%)</span><strong>${game.scores.quote} 点</strong>
-        <span>ベクター版下・トンボ (15%)</span><strong>${game.scores.vector} 点</strong>
-        <span>製版（フィルム貼り・露光・雑巾現像 25%）</span><strong>${plateScore} 点</strong>
-        <span>回転台印刷・乾燥定着 (25%)</span><strong>${game.scores.print} 点</strong>
+        <span>ベクター版下・トンボ (20%)</span><strong>${game.scores.vector} 点</strong>
+        <span>製版（フィルム貼り・露光・雑巾現像 30%)</span><strong>${plateScore} 点</strong>
+        <span>回転台印刷・乾燥定着 (35%)${dryBadgeHtml}</span><strong>${game.scores.print} 点</strong>
         <span>片付け・雑巾版洗い (15%)</span><strong>${game.scores.cleanup} 点</strong>
         ${strictness > 1.02 ? `<span>高単価による厳格査定補正</span><strong style="color:#fde047;">素点 ${rawTotalScore}点 → ${totalScore}点（${strictness}倍）</strong>` : ""}
         <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">獲得粗利</span>
