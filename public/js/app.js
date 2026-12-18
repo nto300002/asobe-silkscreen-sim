@@ -22,11 +22,20 @@ import {
   evaluateCuringResult,
   isHandheldDryer,
   evaluateQuote,
+  computeQuoteAssessmentProfile,
+  orderRequiresInkMix,
 } from "./orders.js";
 import { fetchLeaderboard, submitScore, fetchAuthMe, devLogin, logoutAuth, patchMe } from "./api.js";
 import { createBottomProgressGauge } from "./components/bottomProgressGauge.js";
-import { CollectionModelViewer } from "./collectionViewer.js";
 import { renderDryingStage } from "./stages/drying.js";
+import { renderQuoteStage } from "./stages/quote.js";
+import { renderVectorStage } from "./stages/vector.js";
+import { renderResultStage } from "./stages/result.js";
+import { computeFinalAssessment } from "./scoring.js";
+import { renderHandInkPaletteUI, renderPanelInkSelectUI } from "./inkSelect.js";
+import { playReadyPing, playClearChime, startSprayGlueSfx, stopSprayGlueSfx } from "./audio.js";
+import { DEV_STAGES, createDevTools } from "./devTools.js";
+import { createCollectionController } from "./collectionModal.js";
 
 const STEPS = ["quote", "vector", "emulsion", "exposure", "washout", "print", "cleanup", "result"];
 
@@ -102,15 +111,92 @@ const pcQuoteBody = document.getElementById("pc-quote-body");
 const pcQuoteClose = document.getElementById("pc-quote-close");
 const pcMailClientTab = document.getElementById("pc-mail-client-tab");
 const pcTabMail = document.getElementById("pc-tab-mail");
-const pcTabEstimate = document.getElementById("pc-tab-estimate");
-const pcEstimateTabLabel = document.getElementById("pc-estimate-tab-label");
 const pcUrlPill = document.getElementById("pc-url-pill");
 const pcMailHeader = document.getElementById("pc-mail-header");
 const pcMailWorkspace = document.getElementById("pc-mail-workspace");
-const pcEstimateView = document.getElementById("pc-estimate-view");
 const pcQuoteHelpBtn = document.getElementById("pc-quote-help-btn");
 const pcQuoteHelpBubble = document.getElementById("pc-quote-help-bubble");
+const pcQuoteBottomTutText = document.getElementById("pc-quote-bottom-tut-text");
+const titleRepRank = document.getElementById("title-rep-rank");
+const titleRepVal = document.getElementById("title-rep-val");
+const titleRepFill = document.getElementById("title-rep-fill");
 let activePcQuoteKeyHandler = null;
+
+const authState = {
+  authenticated: false,
+  authMode: "google",
+  mockAllowed: false,
+  user: null,
+};
+
+const REPUTATION_STORAGE_KEY = "silkscreen_studio_reputation_v1";
+
+function getReputationStorageKey() {
+  if (authState.authenticated && authState.user?.id) {
+    return `${REPUTATION_STORAGE_KEY}:user:${authState.user.id}`;
+  }
+  return `${REPUTATION_STORAGE_KEY}:guest`;
+}
+
+function loadStudioReputation() {
+  if (authState.authenticated && authState.user) {
+    const serverRep = authState.user.preferences?.reputation;
+    if (typeof serverRep === "number" && Number.isFinite(serverRep)) {
+      return Math.max(0, Math.min(100, Math.round(serverRep)));
+    }
+  }
+  try {
+    const scopedKey = getReputationStorageKey();
+    const rawStr = localStorage.getItem(scopedKey);
+    if (rawStr !== null) {
+      const raw = Number(rawStr);
+      if (Number.isFinite(raw)) return Math.max(0, Math.min(100, Math.round(raw)));
+    }
+    // One-time fallback for guest from legacy unscoped key
+    if (!authState.authenticated) {
+      const legacyStr = localStorage.getItem(REPUTATION_STORAGE_KEY);
+      if (legacyStr !== null) {
+        const legacy = Number(legacyStr);
+        if (Number.isFinite(legacy)) return Math.max(0, Math.min(100, Math.round(legacy)));
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return 50;
+}
+
+function saveStudioReputation(val, syncRemote = true) {
+  const clamped = Math.max(0, Math.min(100, Math.round(val)));
+  try {
+    localStorage.setItem(getReputationStorageKey(), String(clamped));
+  } catch {
+    // ignore
+  }
+  if (authState.authenticated && authState.user) {
+    authState.user.preferences = { ...(authState.user.preferences || {}), reputation: clamped };
+    if (syncRemote && typeof patchMe === "function") {
+      patchMe({ preferences: { reputation: clamped } }).catch(() => {});
+    }
+  }
+  return clamped;
+}
+
+function getReputationRank(rep) {
+  if (rep >= 85) return "伝説の名門工房";
+  if (rep >= 70) return "信頼の職人工房";
+  if (rep >= 50) return "街の印刷工房";
+  if (rep >= 30) return "駆け出し工房";
+  return "見習い工房";
+}
+
+function renderReputationUI() {
+  const rep = loadStudioReputation();
+  const rank = getReputationRank(rep);
+  if (titleRepRank) titleRepRank.textContent = rank;
+  if (titleRepVal) titleRepVal.textContent = `${rep} / 100`;
+  if (titleRepFill) titleRepFill.style.width = `${rep}%`;
+}
 const studioNameInput = document.getElementById("studio-name-input");
 const lbModal = document.getElementById("leaderboard-modal");
 const lbList = document.getElementById("lb-list");
@@ -322,25 +408,31 @@ function setGuideHidden(hidden) {
   const devBarEl = document.getElementById("dev-bar");
   const topbarEl = document.getElementById("topbar");
   const homeBtnEl = document.getElementById("btn-home");
+  const artisanRestoreBtn = document.getElementById("btn-artisan-show-menu");
   if (!inGame) {
     panelWrap.classList.add("hidden");
     miniStatus.classList.add("hidden");
     if (devBarEl) devBarEl.classList.add("hidden");
     if (topbarEl) topbarEl.classList.add("hidden");
     if (homeBtnEl) homeBtnEl.classList.add("hidden");
+    if (artisanRestoreBtn) artisanRestoreBtn.classList.add("hidden");
     return;
   }
   panelWrap.classList.toggle("hidden", effectiveHidden);
   canvasHint.classList.toggle("hidden", effectiveHidden || !game.currentHint);
   miniStatus.classList.toggle("hidden", !effectiveHidden);
   if (homeBtnEl) homeBtnEl.classList.remove("hidden");
+  const hideTopbar =
+    game.artisanMode && game.step !== "result" ? Boolean(game.artisanTopbarHidden) : effectiveHidden;
   if (topbarEl) {
-    const hideTopbar =
-      game.artisanMode && game.step !== "result" ? Boolean(game.artisanTopbarHidden) : effectiveHidden;
     topbarEl.classList.toggle("hidden", hideTopbar);
   }
+  if (artisanRestoreBtn) {
+    const showArtisanRestore = Boolean(game.artisanMode && game.step !== "result" && game.artisanTopbarHidden);
+    artisanRestoreBtn.classList.toggle("hidden", !showArtisanRestore);
+  }
   if (devBarEl && devTestActive) {
-    devBarEl.classList.toggle("hidden", hidden);
+    devBarEl.classList.toggle("hidden", game.artisanMode && game.step !== "result" ? Boolean(game.artisanTopbarHidden) : hidden);
   }
   updateScreenFaceBadge();
   updateMiniStatus();
@@ -348,129 +440,12 @@ function setGuideHidden(hidden) {
 }
 
 function updateHandInkPalette() {
-  if (!handInkPalette) return;
-  const inGame = titleOverlay.classList.contains("hidden");
-  const show =
-    inGame &&
-    game.guideHidden &&
-    game.step === "print" &&
-    game.printSubstep === "ink" &&
-    game.inkPhase === "select" &&
-    game.order;
-
-  if (!show) {
-    handInkPalette.classList.add("hidden");
-    return;
-  }
-
-  const o = game.order;
-  const matchPct = computeColorMatchPct(game.activeInkHex, o.inkColor);
-  handInkPalette.classList.remove("hidden");
-  handInkPalette.innerHTML = `
-    <div class="hip-head">
-      <div class="hip-thumb-hole" title="パレット指穴"></div>
-      <div class="hip-tabs">
-        <button class="hip-tab ${game.inkMode === "preset" ? "active" : ""}" id="hip-preset" type="button">🎨 既製色を取る</button>
-        <button class="hip-tab ${game.inkMode === "mix" ? "active" : ""}" id="hip-mix" type="button">🧪 複数色を混ぜる</button>
-      </div>
-    </div>
-    <div class="hip-wells" id="hip-wells"></div>
-    ${
-      o.inkType === "oil"
-        ? `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 2px 2px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;">
-        <span style="color:#fde68a;font-weight:700;white-space:nowrap;">厚塗り度（${o.thicknessLabel}）:</span>
-        <div style="display:flex;gap:4px;">
-          ${OIL_THICKNESS_OPTIONS.map(
-            (opt) =>
-              `<button class="btn ${(game.oilInkThickness || getRecommendedOilThickness(o).id) === opt.id ? "btn-primary" : "btn-ghost"} btn-sm hip-thick-btn" data-thick="${opt.id}" type="button" style="padding:3px 7px;font-size:10.5px;">${opt.label.split("（")[0]}</button>`
-          ).join("")}
-        </div>
-      </div>
-    `
-        : ""
-    }
-    <div class="hip-footer">
-      <div style="display:flex;align-items:center;gap:8px;font-size:11px;">
-        <span style="display:flex;align-items:center;gap:4px;">目標<i style="display:inline-block;width:14px;height:14px;border-radius:4px;background:${o.inkColor};border:1px solid #fff;"></i></span>
-        <span class="hip-preview-blob" style="background:${game.activeInkHex};" title="現在の色"></span>
-        <strong style="color:${matchPct >= 82 ? "#86efac" : "#fde047"};${game.artisanMode ? "display:none;" : ""}">一致 ${matchPct}%</strong>
-      </div>
-      <button class="btn btn-primary btn-sm" id="hip-confirm" type="button">✓ この色を選択</button>
-    </div>
-  `;
-
-  handInkPalette.querySelectorAll(".hip-thick-btn").forEach((b) => {
-    b.addEventListener("click", () => {
-      game.oilInkThickness = b.dataset.thick;
-      drawPrintSubstep();
-    });
-  });
-
-  const wells = handInkPalette.querySelector("#hip-wells");
-  if (game.inkMode === "preset") {
-    for (const ink of INK_PALETTE) {
-      const sw = document.createElement("button");
-      sw.type = "button";
-      sw.className = "hip-well" + (game.selectedInkId === ink.id ? " selected" : "");
-      sw.style.background = ink.hex;
-      sw.title = ink.name;
-      sw.addEventListener("click", () => {
-        game.selectedInkId = ink.id;
-        game.activeInkHex = ink.hex;
-        studio.setActiveInkColor(ink.hex);
-        drawPrintSubstep();
-      });
-      wells.appendChild(sw);
-    }
-  } else {
-    for (const p of BASE_PIGMENTS) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "hip-pigment-btn";
-      b.innerHTML = `<span style="width:12px;height:12px;border-radius:50%;background:${p.hex};border:1px solid #475569;display:inline-block;"></span>${p.name} +1 (${game.mixCounts[p.key] || 0})`;
-      b.addEventListener("click", () => {
-        game.mixCounts[p.key] = (game.mixCounts[p.key] || 0) + 1;
-        game.activeInkHex = computeMixedHex(game.mixCounts);
-        studio.setActiveInkColor(game.activeInkHex);
-        drawPrintSubstep();
-      });
-      wells.appendChild(b);
-    }
-    const resetBtn = document.createElement("button");
-    resetBtn.type = "button";
-    resetBtn.className = "hip-pigment-btn";
-    resetBtn.style.background = "#fee2e2";
-    resetBtn.style.color = "#991b1b";
-    resetBtn.textContent = "↺ リセット";
-    resetBtn.addEventListener("click", () => {
-      game.mixCounts = { blue: 0, red: 0, yellow: 0, black: 0, white: 0 };
-      game.activeInkHex = "#f8fafc";
-      studio.setActiveInkColor(game.activeInkHex);
-      drawPrintSubstep();
-    });
-    wells.appendChild(resetBtn);
-  }
-
-  handInkPalette.querySelector("#hip-preset").addEventListener("click", () => {
-    game.inkMode = "preset";
-    const cur = INK_PALETTE.find((i) => i.id === game.selectedInkId) || INK_PALETTE[0];
-    game.activeInkHex = cur.hex;
-    studio.setActiveInkColor(game.activeInkHex);
-    drawPrintSubstep();
-  });
-  handInkPalette.querySelector("#hip-mix").addEventListener("click", () => {
-    game.inkMode = "mix";
-    game.activeInkHex = computeMixedHex(game.mixCounts);
-    studio.setActiveInkColor(game.activeInkHex);
-    drawPrintSubstep();
-  });
-  handInkPalette.querySelector("#hip-confirm").addEventListener("click", () => {
-    game.inkMatchBonus = Math.round((computeColorMatchPct(game.activeInkHex, o.inkColor) / 100) * 10);
-    game.inkPhase = "stir";
-    game.inkStirPct = 0;
-    studio.setSpatulaStir(0);
-    drawPrintSubstep();
+  renderHandInkPaletteUI({
+    handInkPalette,
+    titleOverlay,
+    game,
+    studio,
+    onRefresh: drawPrintSubstep,
   });
 }
 
@@ -566,14 +541,28 @@ let activeOrderFilter = "all";
 
 function orderMatchesFilter(order, filter) {
   if (filter === "all") return true;
-  if (filter === "cotton") {
-    return !order.materialCategory || order.materialCategory === "cotton";
-  }
-  return order.materialCategory === filter;
+  return order.garmentType === filter;
+}
+
+function updateOrderFilterCounts() {
+  const bar = document.getElementById("order-filter-bar");
+  if (!bar) return;
+  const labelMap = {
+    all: "すべて",
+    tshirt: "👕 Tシャツ",
+    tote: "👜 トート",
+    apron: "🎽 エプロン",
+  };
+  bar.querySelectorAll(".order-filter-chip").forEach((chip) => {
+    const f = chip.dataset.filter || "all";
+    const count = ORDERS.filter((o) => orderMatchesFilter(o, f)).length;
+    chip.textContent = `${labelMap[f] || f} (${count})`;
+  });
 }
 
 function renderOrderSelection(filter = activeOrderFilter) {
   activeOrderFilter = filter;
+  updateOrderFilterCounts();
   orderGrid.innerHTML = "";
   const list = ORDERS.filter((o) => orderMatchesFilter(o, filter));
   for (const order of list) {
@@ -587,7 +576,7 @@ function renderOrderSelection(filter = activeOrderFilter) {
           <div class="order-meta">${order.clientName}</div>
         </div>
       </div>
-      <div class="order-tags">
+      <div class="order-tags order-tags-hover" role="tooltip">
         <span class="tag">${order.garmentLabel}</span>
         <span class="tag">${order.inkTypeLabel} / ${order.inkName}</span>
         ${order.requiredCoatPasses > 1 ? `<span class="tag" style="background:rgba(248,250,252,0.16);color:#f8fafc;border-color:rgba(248,250,252,0.4);">✨ インク〜乾燥×${order.requiredCoatPasses}回</span>` : ""}
@@ -596,18 +585,40 @@ function renderOrderSelection(filter = activeOrderFilter) {
       </div>
       <div class="order-card-foot">
         <span class="order-normal-hint">クリックで通常開始</span>
-        <div class="order-artisan-wrap">
-          <button class="order-artisan-btn" type="button" aria-label="${order.title}を職人モードで開始">
-            🔥 職人モード
-          </button>
-          <div class="artisan-tooltip" role="tooltip">
-            <strong>🔥 職人モード（上級者向け）</strong>
-            ガイド・進捗％・進捗バーをすべて非表示にし、各工程の制限時間内に見た目と勘だけで仕上げます。クリックでこの案件を職人モードで開始！
+        <div class="order-foot-actions">
+          ${
+            order.id === "order-coffee"
+              ? `<div class="order-artisan-wrap">
+                  <button class="order-tutorial-btn" type="button" aria-label="${order.title}をチュートリアルで開始">
+                    🔰 チュートリアル
+                  </button>
+                  <div class="artisan-tooltip" role="tooltip">
+                    <strong>🔰 チュートリアルモード（はじめての方へ）</strong>
+                    各工程ごとに実際の画面上で操作補助ガイドを表示しながら、全工程を順番に体験できます。
+                  </div>
+                </div>`
+              : ""
+          }
+          <div class="order-artisan-wrap">
+            <button class="order-artisan-btn" type="button" aria-label="${order.title}を職人モードで開始">
+              🔥 職人モード
+            </button>
+            <div class="artisan-tooltip" role="tooltip">
+              <strong>🔥 職人モード（上級者向け）</strong>
+              ガイド・進捗％・進捗バーをすべて非表示にし、各工程の制限時間内に見た目と勘だけで仕上げます。クリックでこの案件を職人モードで開始！
+            </div>
           </div>
         </div>
       </div>
     `;
     card.addEventListener("click", () => startOrder(order));
+    const tutBtn = card.querySelector(".order-tutorial-btn");
+    if (tutBtn) {
+      tutBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        startOrder(order, true);
+      });
+    }
     const artBtn = card.querySelector(".order-artisan-btn");
     if (artBtn) {
       artBtn.addEventListener("click", (e) => {
@@ -649,6 +660,12 @@ function startOrder(order, isTutorialMode = false) {
   game.seenTutorials = new Set();
   game.scores = { quote: 0, vector: 0, emulsion: 0, exposure: 0, washout: 0, print: 0, cleanup: 0 };
   game.profit = 0;
+  game.quoteStrictness = 1;
+  game.quoteTargetScore = 74;
+  game.quotePriceRatio = 1;
+  game.reputationAppliedForOrder = false;
+  game.lastRepResult = null;
+  renderReputationUI();
 
   game.rasterCanvas = createClientRasterCanvas(order.designId);
   game.stencilCanvas = buildVectorizedStencil(game.rasterCanvas, {
@@ -691,35 +708,9 @@ function stopDryerTimer() {
 /* ---------------- STEP CLEAR CELEBRATION EFFECT ---------------- */
 
 let clearFxLocked = false;
-let audioCtx = null;
 let readyStageAction = null;
 let readyNotifiedKey = "";
 const readySoundMilestones = new Set();
-
-function playReadyPing() {
-  try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-    if (!audioCtx) audioCtx = new AudioContext();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    const now = audioCtx.currentTime;
-    [659.25, 880].forEach((freq, i) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + i * 0.07);
-      gain.gain.setValueAtTime(0.001, now + i * 0.07);
-      gain.gain.exponentialRampToValueAtTime(0.06, now + i * 0.07 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.18);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + i * 0.07);
-      osc.stop(now + i * 0.07 + 0.2);
-    });
-  } catch {
-    // ignore audio restrictions
-  }
-}
 
 function notifyStageReady(text, nextFn, btnLabel = "次へ進む (Enter)", variant = "done") {
   const stageKey = getCurrentStageKey();
@@ -770,103 +761,6 @@ function clearStageReady() {
   stageReadyBanner.classList.add("hidden");
 }
 
-function playClearChime() {
-  try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-    if (!audioCtx) audioCtx = new AudioContext();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-
-    const now = audioCtx.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
-    notes.forEach((freq, i) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(freq, now + i * 0.055);
-      gain.gain.setValueAtTime(0.001, now + i * 0.055);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + i * 0.055 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.22);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + i * 0.055);
-      osc.stop(now + i * 0.055 + 0.24);
-    });
-  } catch {
-    // ignore audio restrictions
-  }
-}
-
-let spraySfxState = null;
-
-function startSprayGlueSfx() {
-  try {
-    if (spraySfxState && spraySfxState.active) return;
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-    if (!audioCtx) audioCtx = new AudioContext();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-
-    const bufferSize = Math.floor(audioCtx.sampleRate * 1.5);
-    const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-    const out = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      out[i] = Math.random() * 2 - 1;
-    }
-
-    const src = audioCtx.createBufferSource();
-    src.buffer = noiseBuffer;
-    src.loop = true;
-
-    const hp = audioCtx.createBiquadFilter();
-    hp.type = "highpass";
-    hp.frequency.value = 1400;
-
-    const bp = audioCtx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.value = 3600;
-    bp.Q.value = 0.85;
-
-    const gain = audioCtx.createGain();
-    const now = audioCtx.currentTime;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.075, now + 0.035);
-
-    src.connect(hp);
-    hp.connect(bp);
-    bp.connect(gain);
-    gain.connect(audioCtx.destination);
-    src.start(now);
-
-    spraySfxState = { active: true, src, gain };
-  } catch {
-    // ignore audio restrictions
-  }
-}
-
-function stopSprayGlueSfx() {
-  if (!spraySfxState || !spraySfxState.active) return;
-  const { src, gain } = spraySfxState;
-  spraySfxState = null;
-  try {
-    const now = audioCtx ? audioCtx.currentTime : 0;
-    gain.gain.cancelScheduledValues(now);
-    gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-    setTimeout(() => {
-      try {
-        src.stop();
-        src.disconnect();
-        gain.disconnect();
-      } catch {
-        // ignore
-      }
-    }, 100);
-  } catch {
-    // ignore
-  }
-}
-
 function playStepClearEffect(label, nextFn) {
   if (clearFxLocked) return;
   clearFxLocked = true;
@@ -901,51 +795,6 @@ function playStepClearEffect(label, nextFn) {
       clearFxLocked = false;
     }
   }, 760);
-}
-
-const BASE_PIGMENTS = [
-  { key: "blue", name: "青", hex: "#1d4ed8", rgb: [29, 78, 216] },
-  { key: "red", name: "赤", hex: "#dc2626", rgb: [220, 38, 38] },
-  { key: "yellow", name: "黄", hex: "#eab308", rgb: [234, 179, 8] },
-  { key: "black", name: "黒", hex: "#111827", rgb: [17, 24, 39] },
-  { key: "white", name: "白", hex: "#f8fafc", rgb: [248, 250, 252] },
-];
-
-function hexToRgb(hex) {
-  const n = parseInt(hex.replace("#", ""), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function rgbToHex(r, g, b) {
-  return (
-    "#" +
-    [r, g, b]
-      .map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0"))
-      .join("")
-  );
-}
-
-function computeMixedHex(counts) {
-  let total = 0;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  for (const p of BASE_PIGMENTS) {
-    const c = counts[p.key] || 0;
-    total += c;
-    r += p.rgb[0] * c;
-    g += p.rgb[1] * c;
-    b += p.rgb[2] * c;
-  }
-  if (total <= 0) return "#1d3557";
-  return rgbToHex(r / total, g / total, b / total);
-}
-
-function computeColorMatchPct(hexA, hexB) {
-  const a = hexToRgb(hexA);
-  const b = hexToRgb(hexB);
-  const dist = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  return Math.max(0, Math.min(100, Math.round(100 - (dist / 441.67) * 145)));
 }
 
 function resetInkStageState() {
@@ -1306,35 +1155,9 @@ function lockPrintHourlyWage() {
 }
 
 function updateWageHud() {
-  if (!wageHud) return;
-  const inGame = titleOverlay.classList.contains("hidden");
-  if (!inGame) {
-    wageHud.classList.add("hidden");
-    return;
-  }
-  const measuring = game.step === "print" && !game.wageLocked;
-  const stats = computeHourlyWageStats();
-  wageHud.classList.remove("hidden");
-  wageHud.classList.toggle("paused", !measuring);
-  if (wageStatusTag) {
-    wageStatusTag.textContent = game.wageLocked
-      ? "✓ 印刷時給確定"
-      : measuring
-        ? "⏱ 印刷計測中"
-        : "⏸ 印刷待機中";
-  }
-  if (wageHoursEl) {
-    wageHoursEl.textContent = formatRealTimeMmSs(stats.totalSec);
-  }
-  if (wageRateEl) {
-    if (game.wageLocked) {
-      wageRateEl.textContent = `¥${stats.hourlyWage.toLocaleString()}/時`;
-    } else if (measuring || stats.totalSec > 0) {
-      wageRateEl.textContent = `見込 ¥${stats.hourlyWage.toLocaleString()}/時`;
-    } else {
-      wageRateEl.textContent = "印刷工程で計測";
-    }
-  }
+  // Keep topbar clean during work: hourly wage & reputation are hidden in #topbar (shown on STEP 8 / title)
+  if (wageHud) wageHud.classList.add("hidden");
+  return;
 }
 
 function stopHourlyTicker() {
@@ -1839,9 +1662,7 @@ function cleanupActiveStage() {
   if (psModal) psModal.classList.add("hidden");
   if (tutOverlay) tutOverlay.classList.add("hidden");
   if (typeof uvStartDialog !== "undefined" && uvStartDialog) uvStartDialog.classList.add("hidden");
-  if (typeof collectionModal !== "undefined" && collectionModal) collectionModal.classList.add("hidden");
-  if (typeof importModal !== "undefined" && importModal) importModal.classList.add("hidden");
-  if (typeof customModeModal !== "undefined" && customModeModal) customModeModal.classList.add("hidden");
+  collectionCtrl?.hideAllModals();
   if (typeof colModelViewer !== "undefined" && colModelViewer) colModelViewer.setActive(false);
   openPcQuoteAppFn = null;
   openPsEditorFn = null;
@@ -1878,465 +1699,31 @@ function goToStep(step) {
 let openPcQuoteAppFn = null;
 
 function renderQuoteStep() {
-  studio.setStation("desk");
-  setHint("3Dデスク上のPC画面をクリックして、顧客からのメール確認＆見積もり作成を行おう！");
-  const o = game.order;
-  let dialogueBonus = null;
-  let clientReplyText = "";
-  const defaultPlate = 8000;
-  const defaultUnit = Math.round((o.idealQuote - defaultPlate) / o.quantity / 50) * 50;
-
-  let plateFee = defaultPlate;
-  let unitPrice = defaultUnit;
-  let activeQuoteTab = "mail";
-  let quoteHelpOpen = false;
-
-  // Draw desktop inbox notification preview onto the 3D PC monitor!
-  const mailCan = document.createElement("canvas");
-  mailCan.width = ART_SIZE;
-  mailCan.height = ART_SIZE;
-  const mctx = mailCan.getContext("2d");
-  mctx.fillStyle = "#0f172a";
-  mctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-  mctx.fillStyle = "#1e3a8a";
-  mctx.fillRect(0, 0, ART_SIZE, 64);
-  mctx.fillStyle = "#ffffff";
-  mctx.font = "bold 26px 'Noto Sans JP', sans-serif";
-  mctx.fillText("✉ StudioMail — 受信トレイ (1件の未読)", 24, 42);
-
-  mctx.fillStyle = "#1e293b";
-  mctx.strokeStyle = "#38bdf8";
-  mctx.lineWidth = 4;
-  mctx.fillRect(28, 96, ART_SIZE - 56, 220);
-  mctx.strokeRect(28, 96, ART_SIZE - 56, 220);
-
-  mctx.fillStyle = "#fde047";
-  mctx.font = "bold 24px 'Noto Sans JP', sans-serif";
-  mctx.fillText(`📩 新着：${o.clientName}`, 48, 146);
-  mctx.fillStyle = "#e2e8f0";
-  mctx.font = "20px 'Noto Sans JP', sans-serif";
-  mctx.fillText(`件名：${o.title} 見積もり依頼`, 48, 192);
-  mctx.fillStyle = "#94a3b8";
-  mctx.font = "18px 'Noto Sans JP', sans-serif";
-  mctx.fillText(`仕様：${o.inkTypeLabel} / ${o.thicknessLabel} (${o.quantity}枚)`, 48, 232);
-  mctx.fillText(`予算目安：¥${o.budget.toLocaleString()}`, 48, 268);
-
-  mctx.fillStyle = "#2563eb";
-  mctx.fillRect(86, 360, ART_SIZE - 172, 72);
-  mctx.fillStyle = "#ffffff";
-  mctx.font = "bold 24px 'Noto Sans JP', sans-serif";
-  mctx.textAlign = "center";
-  mctx.fillText("PC画面をクリックして開く", ART_SIZE / 2, 405);
-  studio.updateFilmCanvas(mailCan, true);
-
-  function drawGuideCard() {
-    panel.innerHTML = `
-      <div class="panel-eyebrow">STEP 1 / 8 • PCで顧客対応 & 見積もり</div>
-      <h2>${o.clientAvatar} ${o.clientName}</h2>
-      <p>3Dデスク上の<strong>PCモニターをクリック</strong>してメール＆見積もりソフトを開き、顧客への返信と見積もり作成を行ってください。</p>
-      <div class="card-box">
-        <div class="meter-label"><span>案件</span><strong>${escapeHtml(o.title)}</strong></div>
-        <div class="meter-label"><span>仕様</span><span>${o.inkTypeLabel} / ${o.thicknessLabel}</span></div>
-        <div class="meter-label"><span>ヒアリング返信</span><strong style="color:${dialogueBonus !== null ? "#86efac" : "#fde68a"}">${dialogueBonus !== null ? "返信済み" : "未返信"}</strong></div>
-      </div>
-      <button class="btn btn-primary btn-full" id="btn-open-pc-quote">✉ PCでメール＆見積もりソフトを開く</button>
-    `;
-    panel.querySelector("#btn-open-pc-quote").addEventListener("click", openPcQuoteApp);
-  }
-
-  let selectedReplyText = "";
-
-  function drawPcQuoteModal() {
-    const total = plateFee + unitPrice * o.quantity;
-    const estProfit = total - o.materialCost;
-    const clientEmail = `${o.designId}@client-order.jp`;
-    const studioName = (studioNameInput?.value || "アソベ印刷工房").trim() || "アソベ印刷工房";
-    if (pcMailClientTab) {
-      pcMailClientTab.textContent = `受信トレイ (1) - ${o.title} - StudioMail`;
-    }
-
-    pcQuoteBody.innerHTML = `
-      <div class="gm-subject-row">
-        <h3>【お見積り依頼】${escapeHtml(o.title)}（${o.quantity}枚）</h3>
-        <span class="gm-chip">受信トレイ</span>
-        <span class="gm-chip gm-chip-blue">${o.inkTypeLabel} / ${o.thicknessLabel}</span>
-      </div>
-
-      <!-- Message 1: Client Initial Inquiry -->
-      <div class="gm-msg">
-        <div class="gm-msg-avatar">${o.clientAvatar}</div>
-        <div class="gm-msg-main">
-          <div class="gm-msg-meta">
-            <span class="gm-msg-sender">${o.clientName} <span class="gm-msg-addr">&lt;${clientEmail}&gt;</span></span>
-            <span class="gm-msg-time">10:12 (5分前) ☆ ↩</span>
-          </div>
-          <div style="font-size:11px;color:#6b7280;margin-bottom:6px;">To: ${studioName} ▾</div>
-          <div class="gm-msg-body">${o.greeting}</div>
-        </div>
-      </div>
-
-      ${
-        selectedReplyText
-          ? `
-        <!-- Message 2: Your Sent Reply -->
-        <div class="gm-msg">
-          <div class="gm-msg-avatar gm-msg-avatar-me">工</div>
-          <div class="gm-msg-main">
-            <div class="gm-msg-meta">
-              <span class="gm-msg-sender">${studioName} <span class="gm-msg-addr">&lt;info@asobe-studio.jp&gt;</span></span>
-              <span class="gm-msg-time">10:15 (たった今)</span>
-            </div>
-            <div style="font-size:11px;color:#6b7280;margin-bottom:6px;">To: ${o.clientName} ▾</div>
-            <div class="gm-msg-body">${selectedReplyText}</div>
-          </div>
-        </div>
-
-        <!-- Message 3: Client Follow-up Reply -->
-        <div class="gm-msg" style="background:rgba(16,185,129,0.14);border-radius:10px;padding:10px 12px;border:1px solid rgba(52,211,153,0.4);">
-          <div class="gm-msg-avatar">${o.clientAvatar}</div>
-          <div class="gm-msg-main">
-            <div class="gm-msg-meta">
-              <span class="gm-msg-sender">${o.clientName} <span class="gm-msg-addr">&lt;${clientEmail}&gt;</span></span>
-              <span class="gm-msg-time">10:16 (新着)</span>
-            </div>
-            <div class="gm-msg-body" style="color:#86efac;font-weight:600;">${clientReplyText}</div>
-          </div>
-        </div>
-      `
-          : ""
-      }
-
-      <!-- Gmail Inline Reply & Estimate Attachment Composer -->
-      <div class="gm-reply-composer">
-        <div class="gm-reply-header">
-          <span>↩ 返信先：<strong>${o.clientName}</strong> &lt;${clientEmail}&gt;</span>
-        </div>
-
-        <div id="pc-dialogue-choices" class="${quoteHelpOpen && dialogueBonus === null ? "gm-step-highlight" : ""}" style="display:flex;flex-direction:column;gap:6px;padding:4px;"></div>
-
-        <!-- Attached Estimate File Card (opens Estimate Tab) -->
-        <div class="gm-attach-card ${quoteHelpOpen && dialogueBonus !== null ? "gm-step-highlight" : ""}" id="pc-attach-card">
-          <div>
-            <div style="font-size:13px;font-weight:700;color:#f8fafc;">📎 見積書_${o.designId}_${o.quantity}枚.pdf</div>
-            <div style="font-size:12px;color:#cbd5e1;margin-top:2px;">
-              お見積り合計：<strong id="pc-mail-total" style="color:#ffffff;">¥${total.toLocaleString()}</strong>
-              <span style="margin-left:10px;color:#94a3b8;">原価 ¥${o.materialCost.toLocaleString()}</span>
-              <span style="margin-left:10px;color:${estProfit > 5000 ? "#4ade80" : "#f87171"};">粗利 ¥${estProfit.toLocaleString()}</span>
-            </div>
-          </div>
-          <button class="btn btn-primary btn-sm" id="pc-btn-open-estimate" type="button">
-            📄 見積もり情報を見る <span class="gm-kbd-hint">E</span>
-          </button>
-        </div>
-
-        <div class="gm-send-row">
-          <button class="gm-send-btn" id="pc-btn-send-quote" type="button" ${dialogueBonus === null ? "disabled" : ""}>
-            ${dialogueBonus === null ? "返信文を選択してください" : "送信 ➤ (Enter)"}
-          </button>
-          <span id="pc-quote-feedback" style="font-size:12px;font-weight:700;color:#fde047;"></span>
-        </div>
-      </div>
-    `;
-
-    const renderHelpBubble = () => {
-      if (!pcQuoteHelpBubble) return;
-      pcQuoteHelpBubble.classList.toggle("hidden", !quoteHelpOpen);
-      if (!quoteHelpOpen) return;
-      if (dialogueBonus === null) {
-        pcQuoteHelpBubble.innerHTML = `
-          <div style="font-weight:800;color:#fde047;margin-bottom:4px;">手順 1 / 2：返信文を選ぶ</div>
-          <div>黄色く強調された<strong>返信文の候補</strong>をクリック（または <kbd class="gm-kbd-hint">1</kbd>〜<kbd class="gm-kbd-hint">3</kbd> キー）して選択してください。</div>
-        `;
-      } else if (activeQuoteTab === "mail") {
-        pcQuoteHelpBubble.innerHTML = `
-          <div style="font-weight:800;color:#fde047;margin-bottom:4px;">手順 2 / 2：見積金額を確認して送信</div>
-          <div>強調された<strong>「見積もり情報を見る」</strong>（<kbd class="gm-kbd-hint">E</kbd>）で見積書タブを開いて金額を入力し、戻って<strong>送信</strong>（<kbd class="gm-kbd-hint">Enter</kbd>）してください。</div>
-        `;
-      } else {
-        pcQuoteHelpBubble.innerHTML = `
-          <div style="font-weight:800;color:#fde047;margin-bottom:4px;">手順 2 / 2：金額を入力して戻る</div>
-          <div>強調された<strong>製版代・印刷単価</strong>を数値入力して確認したら、<strong>「← メール画面へ戻る」</strong>（<kbd class="gm-kbd-hint">B</kbd> / <kbd class="gm-kbd-hint">Esc</kbd>）で戻って送信しましょう。</div>
-        `;
-      }
-    };
-
-    const drawEstimateTab = () => {
-      if (!pcEstimateView) return;
-      const curTotal = plateFee + unitPrice * o.quantity;
-      const curProfit = curTotal - o.materialCost;
-      const defaultTotal = defaultPlate + defaultUnit * o.quantity;
-      const hiClass = quoteHelpOpen && dialogueBonus !== null ? "gm-step-highlight" : "";
-
-      pcEstimateView.innerHTML = `
-        <div class="gm-estimate-topbar">
-          <button class="btn btn-ghost btn-sm" id="pc-btn-back-mail" type="button">
-            ← メール画面へ戻る <span class="gm-kbd-hint">B</span>
-          </button>
-          <span style="font-size:13px;font-weight:800;color:#e2e8f0;">📄 見積書_${o.designId}_${o.quantity}枚.pdf</span>
-          <button class="btn btn-ghost btn-sm" id="pc-q-reset-default" type="button">基準額に戻す</button>
-        </div>
-
-        <div class="gm-estimate-doc">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:12px;">
-            <div>
-              <div style="font-size:18px;font-weight:900;color:#f8fafc;">御 見 積 書</div>
-              <div style="font-size:12px;color:#94a3b8;margin-top:4px;">${o.clientName} 御中</div>
-            </div>
-            <div style="text-align:right;font-size:12px;color:#cbd5e1;">
-              <div><strong>${studioName}</strong></div>
-              <div style="color:#94a3b8;">品目：${o.title}（${o.quantity}枚）</div>
-            </div>
-          </div>
-
-          <div id="pc-estimate-inputs" class="${hiClass}" style="display:flex;flex-direction:column;gap:10px;padding:6px;">
-            <div class="gm-estimate-row">
-              <div>
-                <div style="font-size:14px;font-weight:700;color:#f8fafc;">製版代</div>
-                <div style="font-size:11.5px;color:#94a3b8;">基準額：¥${defaultPlate.toLocaleString()}</div>
-              </div>
-              <label style="display:inline-flex;align-items:center;gap:6px;">
-                <span style="color:#94a3b8;font-weight:700;">¥</span>
-                <input id="pc-q-plate-num" class="gm-price-input" type="number" min="0" max="100000" step="100" value="${plateFee}" aria-label="製版代" />
-              </label>
-            </div>
-
-            <div class="gm-estimate-row">
-              <div>
-                <div style="font-size:14px;font-weight:700;color:#f8fafc;">印刷単価（1枚あたり × ${o.quantity}枚）</div>
-                <div style="font-size:11.5px;color:#94a3b8;">基準単価：¥${defaultUnit.toLocaleString()}</div>
-              </div>
-              <label style="display:inline-flex;align-items:center;gap:6px;">
-                <span style="color:#94a3b8;font-weight:700;">¥</span>
-                <input id="pc-q-unit-num" class="gm-price-input" type="number" min="0" max="10000" step="10" value="${unitPrice}" aria-label="印刷単価" />
-              </label>
-            </div>
-          </div>
-
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.22);font-size:13px;color:#cbd5e1;">
-            <span>お見積り合計：<strong id="pc-q-total" style="font-size:18px;color:#ffffff;">¥${curTotal.toLocaleString()}</strong> <span style="font-size:11.5px;color:#94a3b8;">（基準合計 ¥${defaultTotal.toLocaleString()}）</span></span>
-            <span>資材原価：¥${o.materialCost.toLocaleString()}</span>
-            <span>見込み粗利：<strong id="pc-q-profit" style="color:${curProfit > 5000 ? "#4ade80" : "#f87171"};">¥${curProfit.toLocaleString()}</strong></span>
-          </div>
-
-          <div style="display:flex;justify-content:flex-end;">
-            <button class="btn btn-primary" id="pc-btn-back-mail-bottom" type="button">
-              ← 金額を確定してメール画面へ戻る <span class="gm-kbd-hint">B</span>
-            </button>
-          </div>
-        </div>
-      `;
-
-      const plateNumInput = pcEstimateView.querySelector("#pc-q-plate-num");
-      const unitNumInput = pcEstimateView.querySelector("#pc-q-unit-num");
-      const totalEl = pcEstimateView.querySelector("#pc-q-total");
-      const profitEl = pcEstimateView.querySelector("#pc-q-profit");
-
-      const syncEstimateTotals = () => {
-        const nextTotal = plateFee + unitPrice * o.quantity;
-        const nextProfit = nextTotal - o.materialCost;
-        if (totalEl) totalEl.textContent = `¥${nextTotal.toLocaleString()}`;
-        if (profitEl) {
-          profitEl.textContent = `¥${nextProfit.toLocaleString()}`;
-          profitEl.style.color = nextProfit > 5000 ? "#4ade80" : "#f87171";
-        }
-      };
-
-      plateNumInput.addEventListener("input", (e) => {
-        const raw = Number(e.target.value);
-        if (Number.isFinite(raw) && raw >= 0) {
-          plateFee = Math.round(raw);
-          syncEstimateTotals();
-        }
-      });
-      plateNumInput.addEventListener("blur", () => {
-        if (!Number.isFinite(plateFee) || plateFee < 0) plateFee = defaultPlate;
-        plateNumInput.value = String(plateFee);
-        syncEstimateTotals();
-      });
-      unitNumInput.addEventListener("input", (e) => {
-        const raw = Number(e.target.value);
-        if (Number.isFinite(raw) && raw >= 0) {
-          unitPrice = Math.round(raw);
-          syncEstimateTotals();
-        }
-      });
-      unitNumInput.addEventListener("blur", () => {
-        if (!Number.isFinite(unitPrice) || unitPrice < 0) unitPrice = defaultUnit;
-        unitNumInput.value = String(unitPrice);
-        syncEstimateTotals();
-      });
-      pcEstimateView.querySelector("#pc-q-reset-default").addEventListener("click", () => {
-        plateFee = defaultPlate;
-        unitPrice = defaultUnit;
-        plateNumInput.value = String(defaultPlate);
-        unitNumInput.value = String(defaultUnit);
-        syncEstimateTotals();
-      });
-      pcEstimateView.querySelector("#pc-btn-back-mail").addEventListener("click", () => switchQuoteTab("mail"));
-      pcEstimateView.querySelector("#pc-btn-back-mail-bottom").addEventListener("click", () => switchQuoteTab("mail"));
-    };
-
-    const switchQuoteTab = (tab) => {
-      activeQuoteTab = tab === "estimate" ? "estimate" : "mail";
-      const isEst = activeQuoteTab === "estimate";
-      if (pcEstimateTabLabel) pcEstimateTabLabel.textContent = `見積書_${o.designId}_${o.quantity}枚.pdf`;
-      if (pcTabEstimate) {
-        if (isEst) pcTabEstimate.classList.remove("hidden");
-        pcTabEstimate.classList.toggle("active", isEst);
-      }
-      if (pcTabMail) pcTabMail.classList.toggle("active", !isEst);
-      if (pcMailHeader) pcMailHeader.classList.toggle("hidden", isEst);
-      if (pcMailWorkspace) pcMailWorkspace.classList.toggle("hidden", isEst);
-      if (pcEstimateView) pcEstimateView.classList.toggle("hidden", !isEst);
-      if (pcUrlPill) {
-        pcUrlPill.textContent = isEst
-          ? `🔒  https://docs.silkscreen-studio.jp/estimates/${o.designId}_${o.quantity}.pdf`
-          : "🔒  https://mail.silkscreen-studio.jp/mail/u/0/#inbox/FMfcgzGtx";
-      }
-      if (isEst) {
-        drawEstimateTab();
-      } else {
-        drawPcQuoteModal();
-      }
-      renderHelpBubble();
-    };
-
-    const choiceWrap = pcQuoteBody.querySelector("#pc-dialogue-choices");
-    o.dialogueChoices.forEach((c, idx) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "gm-choice-btn" + (dialogueBonus === c.bonus && clientReplyText === c.clientReply ? " selected" : "");
-      btn.innerHTML = `<span class="gm-kbd-hint" style="margin:0 8px 0 0;">${idx + 1}</span>${escapeHtml(c.text)}`;
-      btn.addEventListener("click", () => {
-        dialogueBonus = c.bonus;
-        selectedReplyText = c.text;
-        clientReplyText = c.clientReply;
-        drawPcQuoteModal();
-        drawGuideCard();
-      });
-      choiceWrap.appendChild(btn);
-    });
-
-    pcQuoteBody.querySelector("#pc-btn-open-estimate").addEventListener("click", () => switchQuoteTab("estimate"));
-    if (pcTabMail) pcTabMail.onclick = () => switchQuoteTab("mail");
-    if (pcTabEstimate) pcTabEstimate.onclick = () => switchQuoteTab("estimate");
-    if (pcQuoteHelpBtn) {
-      pcQuoteHelpBtn.onclick = () => {
-        quoteHelpOpen = !quoteHelpOpen;
-        if (activeQuoteTab === "estimate") drawEstimateTab();
-        else drawPcQuoteModal();
-        renderHelpBubble();
-      };
-    }
-
-    const submitQuoteAction = () => {
-      if (dialogueBonus === null) return;
-      const result = evaluateQuote(o, plateFee, unitPrice, dialogueBonus ?? 10);
-      const fb = pcQuoteBody.querySelector("#pc-quote-feedback");
-      if (fb) fb.textContent = result.message;
-      if (result.accepted) {
-        game.scores.quote = result.quoteScore;
-        game.profit = result.profit;
-        game.totalQuote = result.totalQuote;
-        pcQuoteModal.classList.add("hidden");
-        if (activePcQuoteKeyHandler) {
-          window.removeEventListener("keydown", activePcQuoteKeyHandler);
-          activePcQuoteKeyHandler = null;
-        }
-        playStepClearEffect("見積り・受注完了！", () => goToStep("vector"));
-      }
-    };
-
-    pcQuoteBody.querySelector("#pc-btn-send-quote").addEventListener("click", submitQuoteAction);
-
-    // Bind scoped keyboard shortcuts for STEP 1 PC Mail & Estimate tabs
-    if (activePcQuoteKeyHandler) {
-      window.removeEventListener("keydown", activePcQuoteKeyHandler);
-    }
-    activePcQuoteKeyHandler = (e) => {
-      if (pcQuoteModal.classList.contains("hidden")) return;
-      const tag = e.target?.tagName;
-      const typing = tag === "INPUT" || tag === "TEXTAREA";
-
-      if (e.key === "Escape" && activeQuoteTab === "estimate") {
-        e.preventDefault();
-        switchQuoteTab("mail");
-        return;
-      }
-      if (typing) return;
-
-      if (e.key === "?") {
-        e.preventDefault();
-        quoteHelpOpen = !quoteHelpOpen;
-        if (activeQuoteTab === "estimate") drawEstimateTab();
-        else drawPcQuoteModal();
-        renderHelpBubble();
-        return;
-      }
-      if (activeQuoteTab === "mail") {
-        if (e.key === "1" || e.key === "2" || e.key === "3") {
-          const idx = Number(e.key) - 1;
-          const c = o.dialogueChoices[idx];
-          if (c) {
-            e.preventDefault();
-            dialogueBonus = c.bonus;
-            selectedReplyText = c.text;
-            clientReplyText = c.clientReply;
-            drawPcQuoteModal();
-            drawGuideCard();
-          }
-          return;
-        }
-        if (e.key === "e" || e.key === "E") {
-          e.preventDefault();
-          switchQuoteTab("estimate");
-          return;
-        }
-        if (e.key === "Enter" && dialogueBonus !== null) {
-          e.preventDefault();
-          submitQuoteAction();
-        }
-      } else if (activeQuoteTab === "estimate") {
-        if (e.key === "b" || e.key === "B") {
-          e.preventDefault();
-          switchQuoteTab("mail");
-        }
-      }
-    };
-    window.addEventListener("keydown", activePcQuoteKeyHandler);
-
-    renderHelpBubble();
-  }
-
-  function openPcQuoteApp() {
-    activeQuoteTab = "mail";
-    quoteHelpOpen = false;
-    if (pcTabMail) pcTabMail.classList.add("active");
-    if (pcTabEstimate) {
-      pcTabEstimate.classList.add("hidden");
-      pcTabEstimate.classList.remove("active");
-    }
-    if (pcMailHeader) pcMailHeader.classList.remove("hidden");
-    if (pcMailWorkspace) pcMailWorkspace.classList.remove("hidden");
-    if (pcEstimateView) pcEstimateView.classList.add("hidden");
-    if (pcUrlPill) pcUrlPill.textContent = "🔒  https://mail.silkscreen-studio.jp/mail/u/0/#inbox/FMfcgzGtx";
-    pcQuoteModal.classList.remove("hidden");
-    drawPcQuoteModal();
-  }
-
-  if (pcQuoteClose) {
-    pcQuoteClose.onclick = () => {
-      pcQuoteModal.classList.add("hidden");
-      if (activePcQuoteKeyHandler) {
-        window.removeEventListener("keydown", activePcQuoteKeyHandler);
-        activePcQuoteKeyHandler = null;
-      }
-      drawGuideCard();
-    };
-  }
-
-  openPcQuoteAppFn = openPcQuoteApp;
-  drawGuideCard();
+  renderQuoteStage({
+    game,
+    studio,
+    panel,
+    pcQuoteModal,
+    pcQuoteBody,
+    pcQuoteClose,
+    pcMailClientTab,
+    pcUrlPill,
+    pcQuoteHelpBtn,
+    pcQuoteHelpBubble,
+    pcQuoteBottomTutText,
+    studioNameInput,
+    setHint,
+    escapeHtml,
+    playStepClearEffect,
+    goToStep,
+    getActiveKeyHandler: () => activePcQuoteKeyHandler,
+    setActiveKeyHandler: (fn) => {
+      activePcQuoteKeyHandler = fn;
+    },
+    setOpenPcQuoteAppFn: (fn) => {
+      openPcQuoteAppFn = fn;
+    },
+  });
 }
 
 /* ---------------- STEP 2: PC CLICK -> PHOTOSHOP-STYLE VECTOR EDITOR ---------------- */
@@ -2344,411 +1731,19 @@ function renderQuoteStep() {
 let openPsEditorFn = null;
 
 function renderVectorStep() {
-  studio.setStation("desk");
-
-  // Prepare an obviously blurry, low-res raster image vs. razor-sharp vector art
-  const blurryCanvas = document.createElement("canvas");
-  blurryCanvas.width = ART_SIZE;
-  blurryCanvas.height = ART_SIZE;
-  const bctx = blurryCanvas.getContext("2d");
-  bctx.fillStyle = "#ece9e2";
-  bctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-  bctx.save();
-  bctx.filter = "blur(6.5px)";
-  bctx.globalAlpha = 0.72;
-  bctx.drawImage(game.rasterCanvas, 0, 0, ART_SIZE, ART_SIZE);
-  bctx.restore();
-
-  const sharpCanvas = document.createElement("canvas");
-  sharpCanvas.width = ART_SIZE;
-  sharpCanvas.height = ART_SIZE;
-  const shCtx = sharpCanvas.getContext("2d", { willReadFrequently: true });
-  drawDesignMotif(shCtx, game.order.designId, ART_SIZE);
-
-  // Build 12x12 contour tracking cells from sharpCanvas
-  const G = 12;
-  const shImg = shCtx.getImageData(0, 0, ART_SIZE, ART_SIZE).data;
-  const cells = new Uint8Array(G * G);
-  let totalCells = 0;
-  let clearedCells = 0;
-  const cellPx = ART_SIZE / G;
-  for (let gy = 0; gy < G; gy++) {
-    for (let gx = 0; gx < G; gx++) {
-      let hasArt = false;
-      for (let py = 0; py < cellPx && !hasArt; py += 4) {
-        for (let px = 0; px < cellPx; px += 4) {
-          const x = Math.floor(gx * cellPx + px);
-          const y = Math.floor(gy * cellPx + py);
-          if (shImg[(y * ART_SIZE + x) * 4 + 3] > 100) {
-            hasArt = true;
-            break;
-          }
-        }
-      }
-      if (hasArt) {
-        cells[gy * G + gx] = 1;
-        totalCells++;
-      }
-    }
-  }
-
-  // Mask canvas storing revealed sharp-vector regions
-  const revealMask = document.createElement("canvas");
-  revealMask.width = ART_SIZE;
-  revealMask.height = ART_SIZE;
-  const maskCtx = revealMask.getContext("2d");
-
-  const tempSharp = document.createElement("canvas");
-  tempSharp.width = ART_SIZE;
-  tempSharp.height = ART_SIZE;
-  const tsCtx = tempSharp.getContext("2d");
-
-  // Show blurry design on the 3D PC monitor initially
-  studio.updateFilmCanvas(blurryCanvas, true);
-  setHint("3Dデスク上のPC画面（デザイン）をクリックして、ぼやけた輪郭を鮮明にベクター化しよう！");
-
-  let sharpnessPct = 0;
-  let regMarks = false;
-  let editorCommitted = false;
-  const ripples = []; // { x, y, born }
-
-  function buildFinalStencil() {
-    const out = document.createElement("canvas");
-    out.width = ART_SIZE;
-    out.height = ART_SIZE;
-    const octx = out.getContext("2d");
-    octx.drawImage(sharpCanvas, 0, 0);
-    if (regMarks) drawCenterRegistrationMarks(octx, ART_SIZE);
-    game.stencilCanvas = out;
-    game.printableStencil = buildPrintableStencil(out);
-  }
-
-  function drawPanel() {
-    panel.innerHTML = `
-      <div class="panel-eyebrow">STEP 2 / 8 • PCで画像ベクター処理</div>
-      <h2>PC上で輪郭を鮮明にベクター化</h2>
-      <p>3Dの<strong>PCモニター上のデザインをクリック</strong>して編集画面を開き、ぼやけた輪郭をクリックでくっきり鮮明なベクターに変換しましょう。</p>
-
-      <div class="card-box">
-        <div class="meter-label"><span>作業ステータス</span><strong style="color:${editorCommitted ? "#86efac" : "#fde68a"}">${editorCommitted ? "ベクター化＋トンボ完了" : "PCで編集待ち"}</strong></div>
-        <div class="meter-label"><span>輪郭の鮮明化</span><strong>${sharpnessPct}%</strong></div>
-        <div class="meter-track"><div class="meter-fill" style="width:${sharpnessPct}%"></div></div>
-        <button class="btn btn-uv btn-full" id="btn-open-ps">
-          ${editorCommitted ? "Photoshop風エディタで確認する" : "PCでPhotoshop風エディタを開く"}
-        </button>
-      </div>
-
-      <button class="btn btn-primary btn-full" id="btn-export-film" ${editorCommitted ? "" : "disabled"}>
-        ${editorCommitted ? "フィルム出力して製版へ進む" : "PCで輪郭の鮮明化＆トンボ打ちを完了してください"}
-      </button>
-    `;
-
-    panel.querySelector("#btn-open-ps").addEventListener("click", openPsEditor);
-    panel.querySelector("#btn-export-film").addEventListener("click", () => {
-      playStepClearEffect("ベクター版下出力完了！", () => goToStep("emulsion"));
-    });
-  }
-
-  function openPsEditor() {
-    psModal.classList.remove("hidden");
-    const psCanvas = document.getElementById("ps-canvas");
-    const psCtx = psCanvas.getContext("2d");
-    const valVq = document.getElementById("ps-val-vq");
-    const barVq = document.getElementById("ps-bar-vq");
-    const badge = document.getElementById("ps-click-badge");
-    const btnTombo = document.getElementById("ps-btn-tombo");
-    const btnApply = document.getElementById("ps-btn-apply");
-    const btnClose = document.getElementById("ps-btn-close");
-    const docTitle = document.getElementById("ps-doc-title");
-    const psWorkspace = document.getElementById("ps-workspace");
-    const btnTogglePsGuide = document.getElementById("ps-btn-toggle-guide");
-    const psCompactBar = document.getElementById("ps-compact-bar");
-    const psCompactVq = document.getElementById("ps-compact-vq");
-    const psCompactBarFill = document.getElementById("ps-compact-bar-fill");
-    const psCompactTombo = document.getElementById("ps-compact-tombo");
-    const psCompactApply = document.getElementById("ps-compact-apply");
-
-    let psGuideHidden = false;
-    function syncPsGuideVisibility() {
-      if (!psWorkspace) return;
-      psWorkspace.classList.toggle("guide-hidden", psGuideHidden);
-      if (psCompactBar) psCompactBar.classList.toggle("hidden", !psGuideHidden);
-      if (btnTogglePsGuide) {
-        btnTogglePsGuide.textContent = psGuideHidden ? "ガイドを表示" : "ガイドを隠す";
-      }
-    }
-    syncPsGuideVisibility();
-    if (btnTogglePsGuide) {
-      btnTogglePsGuide.onclick = () => {
-        psGuideHidden = !psGuideHidden;
-        syncPsGuideVisibility();
-      };
-    }
-    if (psCompactTombo) psCompactTombo.onclick = () => btnTombo.click();
-    if (psCompactApply) psCompactApply.onclick = () => btnApply.click();
-
-    docTitle.textContent = `${game.order.designId}_artwork.psd @ 100%`;
-
-    function sharpenAt(x, y) {
-      // Paint reveal circle into mask
-      maskCtx.fillStyle = "#ffffff";
-      maskCtx.beginPath();
-      maskCtx.arc(x, y, 92, 0, Math.PI * 2);
-      maskCtx.fill();
-
-      // Mark contour cells inside radius
-      const rCells = 2.35;
-      const gxC = (x / ART_SIZE) * G;
-      const gyC = (y / ART_SIZE) * G;
-      for (let gy = 0; gy < G; gy++) {
-        for (let gx = 0; gx < G; gx++) {
-          const idx = gy * G + gx;
-          if (cells[idx] === 1 && Math.hypot(gx + 0.5 - gxC, gy + 0.5 - gyC) <= rCells) {
-            cells[idx] = 2;
-            clearedCells++;
-          }
-        }
-      }
-
-      const rawPct = totalCells > 0 ? Math.round((clearedCells / totalCells) * 100) : 100;
-      if (rawPct >= 90) {
-        // Snap remaining tiny fragments cleanly to 100%
-        sharpnessPct = 100;
-        maskCtx.fillStyle = "#ffffff";
-        maskCtx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-        buildFinalStencil();
-        studio.updateFilmCanvas(game.stencilCanvas, true);
-      } else {
-        sharpnessPct = rawPct;
-      }
-
-      ripples.push({ x, y, born: performance.now() });
-      game.scores.vector = Math.min(100, Math.round(sharpnessPct * 0.85 + (regMarks ? 15 : 0)));
-      renderPsCanvas();
-    }
-
-    function renderPsCanvas() {
-      psCtx.clearRect(0, 0, ART_SIZE, ART_SIZE);
-
-      // 1) Blurry raster background
-      psCtx.drawImage(blurryCanvas, 0, 0, ART_SIZE, ART_SIZE);
-
-      // 2) Crisp pure-white + razor-sharp black vector layer masked by revealMask
-      tsCtx.clearRect(0, 0, ART_SIZE, ART_SIZE);
-      tsCtx.fillStyle = "#ffffff";
-      tsCtx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-      tsCtx.drawImage(sharpCanvas, 0, 0, ART_SIZE, ART_SIZE);
-      tsCtx.globalCompositeOperation = "destination-in";
-      tsCtx.drawImage(revealMask, 0, 0, ART_SIZE, ART_SIZE);
-      tsCtx.globalCompositeOperation = "source-over";
-      psCtx.drawImage(tempSharp, 0, 0, ART_SIZE, ART_SIZE);
-
-      // 3) Vivid high-contrast blue target circles on still-blurry contour zones so user immediately sees where to click
-      if (sharpnessPct < 100) {
-        psCtx.save();
-        let shown = 0;
-        for (let gy = 0; gy < G && shown < 6; gy += 2) {
-          for (let gx = 0; gx < G && shown < 6; gx += 2) {
-            if (cells[gy * G + gx] === 1) {
-              const cx = (gx + 0.5) * cellPx;
-              const cy = (gy + 0.5) * cellPx;
-              // Crisp white outer halo for contrast on dark & light areas
-              psCtx.beginPath();
-              psCtx.arc(cx, cy, 17, 0, Math.PI * 2);
-              psCtx.strokeStyle = "rgba(255, 255, 255, 0.95)";
-              psCtx.lineWidth = 6;
-              psCtx.stroke();
-              // Vivid electric-blue ring + fill + solid center dot
-              psCtx.beginPath();
-              psCtx.arc(cx, cy, 17, 0, Math.PI * 2);
-              psCtx.fillStyle = "rgba(2, 132, 199, 0.34)";
-              psCtx.fill();
-              psCtx.strokeStyle = "#0284c7";
-              psCtx.lineWidth = 3.5;
-              psCtx.stroke();
-              psCtx.beginPath();
-              psCtx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-              psCtx.fillStyle = "#0369a1";
-              psCtx.fill();
-              shown++;
-            }
-          }
-        }
-        psCtx.restore();
-      }
-
-      // 4) Cyan vector-path ripple + anchor nodes on recent clicks
-      const now = performance.now();
-      let hasActiveRipples = false;
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        const rp = ripples[i];
-        const age = (now - rp.born) / 420;
-        if (age >= 1) {
-          ripples.splice(i, 1);
-          continue;
-        }
-        hasActiveRipples = true;
-        const r = 24 + age * 72;
-        psCtx.save();
-        psCtx.strokeStyle = `rgba(49, 168, 255, ${(1 - age).toFixed(2)})`;
-        psCtx.lineWidth = 3;
-        psCtx.beginPath();
-        psCtx.arc(rp.x, rp.y, r, 0, Math.PI * 2);
-        psCtx.stroke();
-
-        // 4 small Photoshop anchor-point squares around the ring
-        psCtx.fillStyle = `rgba(255, 255, 255, ${(1 - age).toFixed(2)})`;
-        for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
-          psCtx.fillRect(rp.x + dx - 4, rp.y + dy - 4, 8, 8);
-          psCtx.strokeRect(rp.x + dx - 4, rp.y + dy - 4, 8, 8);
-        }
-        psCtx.restore();
-      }
-
-      // 5) Top/Bottom registration marks (トンボ)
-      if (regMarks) {
-        drawCenterRegistrationMarks(psCtx, ART_SIZE);
-      }
-
-      // Update UI indicators
-      valVq.textContent = `${sharpnessPct}%`;
-      barVq.style.width = `${sharpnessPct}%`;
-
-      if (sharpnessPct < 100) {
-        badge.classList.remove("hidden");
-        badge.textContent = "青い丸のぼやけた輪郭をクリックして鮮明にしよう！";
-      } else if (!regMarks) {
-        badge.classList.remove("hidden");
-        badge.textContent = "くっきりベクター化完了！右の「トンボを打つ」を押そう";
-      } else {
-        badge.classList.remove("hidden");
-        badge.textContent = "✨ ベクター化＆トンボ完了！Enterキー（または確定ボタン）で次の工程へ進めます";
-      }
-
-      btnTombo.className = regMarks ? "btn btn-ok btn-full" : "btn btn-ghost btn-full";
-      btnTombo.textContent = regMarks ? "✓ 上下中央トンボ配置済み" : "✚ 上下中央にトンボを打つ";
-
-      const ready = sharpnessPct >= 100 && regMarks;
-      btnApply.disabled = !ready;
-      btnApply.textContent = ready
-        ? "ベクター版下を確定して次へ (Enter)"
-        : sharpnessPct < 100
-          ? `輪郭をすべて鮮明にしよう (${sharpnessPct}%)`
-          : "上下中央トンボを打ってから確定";
-
-      // Sync always-visible compact bottom bar (when PS guide is hidden)
-      if (psCompactVq) psCompactVq.textContent = `${sharpnessPct}%`;
-      if (psCompactBarFill) psCompactBarFill.style.width = `${sharpnessPct}%`;
-      if (psCompactTombo) {
-        psCompactTombo.className = regMarks ? "btn btn-ok btn-sm" : "btn btn-primary btn-sm";
-        psCompactTombo.textContent = regMarks ? "✓ トンボ配置済み" : "✚ 上下中央トンボを打つ";
-      }
-      if (psCompactApply) {
-        psCompactApply.disabled = !ready;
-        psCompactApply.textContent = ready ? "確定して次へ (Enter)" : "確定";
-      }
-
-      if (hasActiveRipples && !psModal.classList.contains("hidden")) {
-        requestAnimationFrame(renderPsCanvas);
-      }
-    }
-
-    let psDragging = false;
-    function canvasCoords(e) {
-      const rect = psCanvas.getBoundingClientRect();
-      return {
-        x: ((e.clientX - rect.left) / rect.width) * ART_SIZE,
-        y: ((e.clientY - rect.top) / rect.height) * ART_SIZE,
-      };
-    }
-
-    psCanvas.onpointerdown = (e) => {
-      psDragging = true;
-      if (psCanvas.setPointerCapture) {
-        try {
-          psCanvas.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore synthetic pointer events
-        }
-      }
-      const { x, y } = canvasCoords(e);
-      sharpenAt(x, y);
-    };
-    psCanvas.onpointermove = (e) => {
-      if (!psDragging) return;
-      const { x, y } = canvasCoords(e);
-      sharpenAt(x, y);
-    };
-    psCanvas.onpointerup = () => {
-      psDragging = false;
-    };
-    psCanvas.onpointercancel = () => {
-      psDragging = false;
-    };
-
-    btnTombo.onclick = () => {
-      regMarks = true;
-      game.scores.vector = Math.min(100, Math.round(sharpnessPct * 0.85 + 15));
-      if (sharpnessPct >= 100) {
-        buildFinalStencil();
-        studio.updateFilmCanvas(game.stencilCanvas, true);
-      }
-      renderPsCanvas();
-    };
-
-    psModal.querySelectorAll(".ps-tool").forEach((toolBtn) => {
-      toolBtn.onclick = () => {
-        psModal.querySelectorAll(".ps-tool").forEach((b) => b.classList.remove("active"));
-        toolBtn.classList.add("active");
-        if (toolBtn.dataset.tool === "tombo") {
-          regMarks = true;
-          game.scores.vector = Math.min(100, Math.round(sharpnessPct * 0.85 + 15));
-          if (sharpnessPct >= 100) {
-            buildFinalStencil();
-            studio.updateFilmCanvas(game.stencilCanvas, true);
-          }
-          renderPsCanvas();
-        }
-      };
-    });
-
-    btnApply.onclick = () => {
-      editorCommitted = true;
-      buildFinalStencil();
-      studio.updateFilmCanvas(game.stencilCanvas, true);
-      psModal.classList.add("hidden");
-      drawPanel();
-      notifyStageReady(
-        "ベクター版下＋トンボ完了！",
-        () => playStepClearEffect("ベクター版下出力完了！", () => goToStep("emulsion")),
-        "フィルム出力へ (Enter)"
-      );
-    };
-
-    btnClose.onclick = () => {
-      if (sharpnessPct >= 100) {
-        buildFinalStencil();
-        studio.updateFilmCanvas(game.stencilCanvas, true);
-        if (regMarks) editorCommitted = true;
-      } else {
-        studio.updateFilmCanvas(psCanvas, true);
-      }
-      psModal.classList.add("hidden");
-      drawPanel();
-      if (editorCommitted) {
-        notifyStageReady(
-          "ベクター版下＋トンボ完了！",
-          () => playStepClearEffect("ベクター版下出力完了！", () => goToStep("emulsion")),
-          "フィルム出力へ (Enter)"
-        );
-      }
-    };
-
-    renderPsCanvas();
-  }
-
-  openPsEditorFn = openPsEditor;
-  drawPanel();
+  renderVectorStage({
+    game,
+    studio,
+    panel,
+    psModal,
+    setHint,
+    notifyStageReady,
+    playStepClearEffect,
+    goToStep,
+    setOpenPsEditorFn: (fn) => {
+      openPsEditorFn = fn;
+    },
+  });
 }
 
 /* ---------------- STEP 3: 22.5cm MARKER & FILM MOUNTING (NO EMULSION COATING) ---------------- */
@@ -3856,126 +2851,14 @@ function drawPrintSubstep() {
     studio.setInkBeadSegments(game.inkEdgeSegments);
 
     if (game.inkPhase === "select") {
-      const coatTag = getCoatPassTag();
-      setHint(`${coatTag ? coatTag + " " : ""}アームを下ろした状態でインク準備！既製色または混色で「${o.inkName}」を作ろう`);
-      const matchPct = computeColorMatchPct(game.activeInkHex, o.inkColor);
-
-      panel.innerHTML = `
-        <div class="panel-eyebrow">STEP 6 / 8 • 印刷④-1 インクの色選び・調合 ${coatTag}</div>
-        <h2>インクを選ぶ / 混ぜて作ろう ${coatTag}</h2>
-        <p>${coatTag ? `<strong>${coatTag}</strong> 黒ボディに白インクをしっかり発色させるため、インク〜乾燥を${getTotalCoatPasses()}回行います。<br />` : ""}アームを下ろして版を密着させました。指定色 <strong>${o.inkTypeLabel}・${o.inkName}</strong> を既製色から取るか、複数色を混ぜて調合します。</p>
-
-        <div class="card-box">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-            <button class="btn ${game.inkMode === "preset" ? "btn-primary" : "btn-ghost"}" id="btn-ink-preset" type="button">既製色を取る</button>
-            <button class="btn ${game.inkMode === "mix" ? "btn-primary" : "btn-ghost"}" id="btn-ink-mix" type="button">複数色を混ぜる</button>
-          </div>
-          <div id="ink-picker-area"></div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);font-size:12px;">
-            <span style="display:flex;align-items:center;gap:6px;">目標 <i style="display:inline-block;width:16px;height:16px;border-radius:4px;background:${o.inkColor};border:1px solid #fff;"></i></span>
-            <span style="display:flex;align-items:center;gap:6px;">現在 <i id="cur-ink-dot" style="display:inline-block;width:16px;height:16px;border-radius:4px;background:${game.activeInkHex};border:1px solid #fff;"></i></span>
-            <strong id="ink-match-pct" style="color:${matchPct >= 82 ? "#86efac" : "#fde68a"}">一致度 ${matchPct}%</strong>
-          </div>
-        </div>
-
-        ${
-          o.inkType === "oil"
-            ? `
-          <div class="card-box">
-            <div style="font-size:12px;font-weight:700;color:#fde68a;margin-bottom:6px;">
-              油性インクの厚塗り度設定（生地：${o.thicknessLabel}）
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;" id="oil-thick-btns">
-              ${OIL_THICKNESS_OPTIONS.map(
-                (opt) => `
-                <button class="btn ${(game.oilInkThickness || getRecommendedOilThickness(o).id) === opt.id ? "btn-primary" : "btn-ghost"} btn-sm" data-oil-thick="${opt.id}" type="button" style="line-height:1.3;padding:6px 4px;">
-                  <strong>${opt.label.split("（")[0]}</strong><br /><span style="font-size:10px;opacity:0.85;">${opt.fabricHint}</span>
-                </button>
-              `
-              ).join("")}
-            </div>
-          </div>
-        `
-            : ""
-        }
-
-        <button class="btn btn-primary btn-full" id="btn-ink-to-stir">この色でヘラ練り（混ぜる）へ進む</button>
-      `;
-
-      panel.querySelectorAll("[data-oil-thick]").forEach((b) => {
-        b.addEventListener("click", () => {
-          game.oilInkThickness = b.dataset.oilThick;
-          drawPrintSubstep();
-        });
-      });
-
-      const area = panel.querySelector("#ink-picker-area");
-      if (game.inkMode === "preset") {
-        area.innerHTML = `<div class="swatch-row" id="swatch-row"></div><div id="ink-chosen-label" style="font-size:12px;color:#e5e7eb;margin-top:6px;"></div>`;
-        const row = area.querySelector("#swatch-row");
-        const lbl = area.querySelector("#ink-chosen-label");
-        for (const ink of INK_PALETTE) {
-          const sw = document.createElement("button");
-          sw.type = "button";
-          sw.className = "swatch" + (game.selectedInkId === ink.id ? " selected" : "");
-          sw.style.background = ink.hex;
-          sw.title = ink.name;
-          sw.addEventListener("click", () => {
-            game.selectedInkId = ink.id;
-            game.activeInkHex = ink.hex;
-            studio.setActiveInkColor(ink.hex);
-            drawPrintSubstep();
-          });
-          row.appendChild(sw);
-        }
-        const cur = INK_PALETTE.find((i) => i.id === game.selectedInkId) || INK_PALETTE[0];
-        lbl.textContent = `選択中: ${o.inkTypeLabel}・${cur.name}`;
-      } else {
-        area.innerHTML = `
-          <div style="display:flex;flex-wrap:wrap;gap:6px;" id="mix-btns"></div>
-          <button class="btn btn-ghost btn-sm" id="btn-mix-reset" type="button" style="margin-top:6px;">調合をリセット</button>
-        `;
-        const wrap = area.querySelector("#mix-btns");
-        for (const p of BASE_PIGMENTS) {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "btn btn-ghost btn-sm";
-          b.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.hex};margin-right:4px;border:1px solid rgba(255,255,255,0.5);"></span>${p.name} +1 (${game.mixCounts[p.key] || 0})`;
-          b.addEventListener("click", () => {
-            game.mixCounts[p.key] = (game.mixCounts[p.key] || 0) + 1;
-            game.activeInkHex = computeMixedHex(game.mixCounts);
-            studio.setActiveInkColor(game.activeInkHex);
-            drawPrintSubstep();
-          });
-          wrap.appendChild(b);
-        }
-        area.querySelector("#btn-mix-reset").addEventListener("click", () => {
-          game.mixCounts = { blue: 0, red: 0, yellow: 0, black: 0, white: 0 };
-          game.activeInkHex = "#f8fafc";
-          studio.setActiveInkColor(game.activeInkHex);
-          drawPrintSubstep();
-        });
-      }
-
-      panel.querySelector("#btn-ink-preset").addEventListener("click", () => {
-        game.inkMode = "preset";
-        const cur = INK_PALETTE.find((i) => i.id === game.selectedInkId) || INK_PALETTE[0];
-        game.activeInkHex = cur.hex;
-        studio.setActiveInkColor(game.activeInkHex);
-        drawPrintSubstep();
-      });
-      panel.querySelector("#btn-ink-mix").addEventListener("click", () => {
-        game.inkMode = "mix";
-        game.activeInkHex = computeMixedHex(game.mixCounts);
-        studio.setActiveInkColor(game.activeInkHex);
-        drawPrintSubstep();
-      });
-      panel.querySelector("#btn-ink-to-stir").addEventListener("click", () => {
-        game.inkMatchBonus = Math.round((computeColorMatchPct(game.activeInkHex, o.inkColor) / 100) * 10);
-        game.inkPhase = "stir";
-        game.inkStirPct = 0;
-        studio.setSpatulaStir(0);
-        drawPrintSubstep();
+      renderPanelInkSelectUI({
+        panel,
+        game,
+        studio,
+        coatTag: getCoatPassTag(),
+        totalCoatPasses: getTotalCoatPasses(),
+        setHint,
+        onRefresh: drawPrintSubstep,
       });
     } else if (game.inkPhase === "stir") {
       studio.setStation("press_ink_stir");
@@ -5330,119 +4213,21 @@ function handleCleanupRagWash(hit) {
 /* ---------------- STEP 8: DELIVERY & CLOUDFLARE SCORE SAVE ---------------- */
 
 function renderResultStep() {
-  studio.setStation("showcase");
-  if (game.artisanMode) setGuideHidden(false);
-  setHint("完成作品を3D展示中！「保存して終了」または「保存せず終了」を選んでください");
-
-  const plateScore = Math.round((game.scores.emulsion + game.scores.exposure + game.scores.washout) / 3);
-  const totalScore = Math.round(
-    game.scores.quote * 0.2 +
-      game.scores.vector * 0.15 +
-      plateScore * 0.25 +
-      game.scores.print * 0.25 +
-      game.scores.cleanup * 0.15
-  );
-  const stars = totalScore >= 90 ? 5 : totalScore >= 78 ? 4 : totalScore >= 64 ? 3 : totalScore >= 48 ? 2 : 1;
-  const starStr = "★".repeat(stars) + "☆".repeat(5 - stars);
-
-  const clientComment =
-    stars >= 5
-      ? "「想像以上のくっきりした仕上がりです！位置もドンピシャで最高！また次も必ずお願いします！」"
-      : stars >= 4
-        ? "「すごく綺麗に刷れていますね！スタッフ全員で喜んで使います。ありがとうございました！」"
-        : stars >= 3
-          ? "「概ねイメージ通りに仕上がりました！次はさらにエッジと位置が揃うと嬉しいです。」"
-          : "「少し滲みやズレが気になりましたが、納期通りにありがとうございます。」";
-
-  const st = computeHourlyWageStats();
-  const printTimeJp = formatRealTimeJp(st.totalSec);
-
-  panel.innerHTML = `
-    <div class="panel-eyebrow">STEP 8 / 8 • 納品 & 顧客評価</div>
-    <h2>納品完了！総合 ${totalScore} 点</h2>
-    <div class="stars">${starStr}</div>
-    <div class="chat-bubble">
-      <div class="chat-client">${game.order.clientAvatar} ${game.order.clientName}</div>
-      ${clientComment}
-    </div>
-
-    <div class="card-box">
-      <div class="score-grid">
-        <span>見積もり・接客 (20%)</span><strong>${game.scores.quote} 点</strong>
-        <span>ベクター版下・トンボ (15%)</span><strong>${game.scores.vector} 点</strong>
-        <span>製版（フィルム貼り・露光・雑巾現像 25%）</span><strong>${plateScore} 点</strong>
-        <span>回転台印刷・乾燥定着 (25%)</span><strong>${game.scores.print} 点</strong>
-        <span>片付け・雑巾版洗い (15%)</span><strong>${game.scores.cleanup} 点</strong>
-        <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">獲得粗利</span>
-        <strong style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);color:#86efac;">¥${game.profit.toLocaleString()}</strong>
-        <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">⏱ 印刷時給${st.isArtisan ? "【🔥職人厳格基準】" : ""}（印刷〜梱包 ${printTimeJp}）</span>
-        <strong style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);color:#fde047;">¥${st.hourlyWage.toLocaleString()} / 時（${st.rank}）</strong>
-      </div>
-    </div>
-
-    <div id="save-status" style="font-size:12px;color:#cbd5e1;text-align:center;">
-      未保存です（作品コレクション・スコアは自動保存されません）
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-      <button class="btn btn-ok btn-full" id="btn-save-and-exit" type="button">💾 保存して終了する</button>
-      <button class="btn btn-ghost btn-full" id="btn-exit-without-save" type="button">保存せず終了する</button>
-    </div>
-    <button class="btn btn-ghost btn-full btn-sm" id="btn-result-collection" type="button">🖼 コレクションを見る</button>
-  `;
-
-  let resultSaving = false;
-  const btnSaveExit = panel.querySelector("#btn-save-and-exit");
-  const btnNoSaveExit = panel.querySelector("#btn-exit-without-save");
-  const statusEl = panel.querySelector("#save-status");
-
-  panel.querySelector("#btn-result-collection").addEventListener("click", () => {
-    openCollectionModal();
-  });
-
-  btnSaveExit.addEventListener("click", async () => {
-    if (resultSaving || game.collectionSavedForOrder) return;
-    resultSaving = true;
-    btnSaveExit.disabled = true;
-    btnNoSaveExit.disabled = true;
-    btnSaveExit.textContent = "保存中...";
-    statusEl.style.color = "#fde68a";
-    statusEl.textContent = "作品コレクションとスコアを保存しています...";
-
-    try {
-      game.collectionSavedForOrder = true;
-      saveCurrentDesignToCollection(totalScore);
-      const res = await submitScore({
-        studioName: game.studioName,
-        orderId: game.order.id,
-        orderTitle: game.order.title,
-        profit: game.profit,
-        quoteScore: game.scores.quote,
-        vectorScore: game.scores.vector,
-        plateScore,
-        printScore: game.scores.print,
-        cleanupScore: game.scores.cleanup,
-      });
-      btnSaveExit.textContent = "✓ 保存完了！";
-      statusEl.style.color = "#86efac";
-      statusEl.textContent =
-        res.source === "cloudflare"
-          ? "作品とスコアを保存しました！案件一覧へ戻ります..."
-          : "作品とスコアをローカルに保存しました！案件一覧へ戻ります...";
-      setTimeout(() => showTitleOverlay(), 550);
-    } catch {
-      resultSaving = false;
-      game.collectionSavedForOrder = false;
-      btnSaveExit.disabled = false;
-      btnNoSaveExit.disabled = false;
-      btnSaveExit.textContent = "💾 保存して終了する";
-      statusEl.style.color = "#fca5a5";
-      statusEl.textContent = "保存に失敗しました。もう一度お試しください。";
-    }
-  });
-
-  btnNoSaveExit.addEventListener("click", () => {
-    if (resultSaving) return;
-    showTitleOverlay();
+  renderResultStage({
+    game,
+    studio,
+    panel,
+    setGuideHidden,
+    setHint,
+    loadStudioReputation,
+    saveStudioReputation,
+    getReputationRank,
+    renderReputationUI,
+    computeHourlyWageStats,
+    formatRealTimeJp,
+    openCollectionModal,
+    saveCurrentDesignToCollection,
+    showTitleOverlay,
   });
 }
 
@@ -6066,12 +4851,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (game.artisanMode && game.step !== "result") {
       game.artisanTopbarHidden = !game.artisanTopbarHidden;
-      const topbarEl = document.getElementById("topbar");
-      if (topbarEl) topbarEl.classList.toggle("hidden", game.artisanTopbarHidden);
-      if (devTestActive) {
-        const devBarEl = document.getElementById("dev-bar");
-        if (devBarEl) devBarEl.classList.toggle("hidden", game.artisanTopbarHidden);
-      }
+      setGuideHidden(true);
       return;
     }
     setGuideHidden(!game.guideHidden);
@@ -6382,12 +5162,6 @@ function showTitleOverlay() {
   updateStepper(null);
 }
 
-const authState = {
-  authenticated: false,
-  authMode: "google",
-  mockAllowed: false,
-  user: null,
-};
 let activeLeaderboardScope = "global";
 
 function renderAuthUI() {
@@ -6442,7 +5216,11 @@ async function refreshAuthState() {
       // ignore
     }
   }
+  if (authState.authenticated && typeof authState.user?.preferences?.reputation === "number") {
+    saveStudioReputation(authState.user.preferences.reputation, false);
+  }
   renderAuthUI();
+  renderReputationUI();
 }
 
 if (btnAuthAccount) {
@@ -6551,209 +5329,41 @@ refreshAuthState().catch(() => {});
 
 const IS_LOCAL_DEV =
   window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-
-const DEV_STAGES = [
-  { label: "1.見積り", step: "quote" },
-  { label: "2.PCベクター", step: "vector" },
-  { label: "3-1.22.5cm印", step: "emulsion", sub: "mark" },
-  { label: "3-2.フィルム貼", step: "emulsion", sub: "tape" },
-  { label: "4.UV露光", step: "exposure" },
-  { label: "5-1.雑巾現像", step: "washout", sub: "rub" },
-  { label: "5-2.版ドライヤー", step: "washout", sub: "dry" },
-  { label: "5-3.マスキング", step: "washout", sub: "mask" },
-  { label: "5-4.2回目露光", step: "washout", sub: "post_expose" },
-  { label: "6-1.トンボ合", step: "print", sub: "reg" },
-  { label: "6-2.スプレー糊", step: "print", sub: "glue" },
-  { label: "6-3.生地＆曲尺", step: "print", sub: "fabric" },
-  { label: "6-4.インク", step: "print", sub: "ink" },
-  { label: "6-5.スキージ", step: "print", sub: "squeegee" },
-  { label: "6-6.乾燥機", step: "print", sub: "dry" },
-  { label: "6-7.納品梱包", step: "print", sub: "pack" },
-  { label: "7-1.インク回収", step: "cleanup", sub: "scrape" },
-  { label: "7-2.雑巾版洗", step: "cleanup", sub: "wash" },
-  { label: "7-3.乾燥収納", step: "cleanup", sub: "tidy" },
-  { label: "8.納品", step: "result" },
-];
-
-const devEntryBox = document.getElementById("dev-entry-box");
 const devBar = document.getElementById("dev-bar");
-const devOrderSelect = document.getElementById("dev-order-select");
-const devStageBtns = document.getElementById("dev-stage-btns");
 let devTestActive = false;
 
-function seedDevPrerequisites(order, targetStep, targetSub) {
-  // Always ensure sharp vectorized stencil + tombo exists
-  const sharp = document.createElement("canvas");
-  sharp.width = ART_SIZE;
-  sharp.height = ART_SIZE;
-  const sctx = sharp.getContext("2d");
-  drawDesignMotif(sctx, order.designId, ART_SIZE);
-  drawCenterRegistrationMarks(sctx, ART_SIZE);
-  game.stencilCanvas = sharp;
-  game.printableStencil = buildPrintableStencil(sharp);
-  studio.updateFilmCanvas(sharp, true);
-
-  // Seed reasonable fallback scores so Result step works even if earlier steps were skipped
-  if (!game.scores.quote) game.scores.quote = 90;
-  if (!game.scores.vector) game.scores.vector = 100;
-  if (!game.scores.emulsion) game.scores.emulsion = 92;
-  if (!game.scores.exposure) game.scores.exposure = 95;
-  if (!game.scores.washout) game.scores.washout = 96;
-  if (!game.scores.print) game.scores.print = 90;
-  if (!game.scores.cleanup) game.scores.cleanup = 94;
-  if (!game.profit) game.profit = order.idealQuote - order.materialCost;
-
-  // Prepare developed screen mesh texture for print/cleanup steps
-  if (targetStep === "print" || targetStep === "cleanup" || targetStep === "result") {
-    studio.resetMeshTexture("coated");
-    const mctx = studio.meshCanvas.getContext("2d");
-    mctx.save();
-    mctx.globalCompositeOperation = "destination-out";
-    mctx.drawImage(game.stencilCanvas, 0, 0, ART_SIZE, ART_SIZE);
-    mctx.restore();
-    studio.refreshMeshTexture();
-  }
-
-  // Prepare printed garment texture for dry / cleanup / result
-  if (
-    (targetStep === "print" && targetSub === "dry") ||
-    targetStep === "cleanup" ||
-    targetStep === "result"
-  ) {
-    studio.resetGarmentTexture(order.garmentColor);
-    const gctx = studio.garmentCanvas.getContext("2d");
-    const tmp = document.createElement("canvas");
-    tmp.width = ART_SIZE;
-    tmp.height = ART_SIZE;
-    const tctx = tmp.getContext("2d");
-    tctx.drawImage(game.printableStencil, 0, 0, ART_SIZE, ART_SIZE);
-    tctx.globalCompositeOperation = "source-in";
-    tctx.fillStyle = order.inkColor;
-    tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-    gctx.drawImage(tmp, 0, 0);
-    studio.refreshGarmentTexture();
-    studio.setGarmentOnPlaten(true);
-  }
-}
+const devTools = createDevTools({
+  isLocalDev: IS_LOCAL_DEV,
+  game,
+  studio,
+  startOrder,
+  cleanupActiveStage,
+  updateStepper,
+  renderWashoutStep,
+  initPlateDampSpots,
+  drawWashoutSubstep,
+  drawFilmMountSubstep,
+  ensurePostMaskingApplied,
+  resetInkStageState,
+  resetSqueegeeGarmentState,
+  drawPrintSubstep,
+  renderCleanupStep,
+  initCleanupPlateLayers,
+  drawCleanupSubstep,
+  goToStep,
+  showTitleOverlay,
+  redrawScreenMeshClogOverlay,
+  redrawGarmentWithIssues,
+  renderSqueegeeStageUI,
+  updateToolSwitchBar,
+  setGuideHidden,
+  onDevTestActiveChange: (active) => {
+    devTestActive = Boolean(active);
+  },
+});
 
 function jumpToDevStage(step, sub = null) {
-  if (!IS_LOCAL_DEV) return;
-  if (!game.order) {
-    startOrder(ORDERS[0]);
-  }
-  cleanupActiveStage();
-  seedDevPrerequisites(game.order, step, sub);
-
-  if (step === "washout" && sub) {
-    game.step = "washout";
-    updateStepper("washout");
-    game.washSubstep = sub;
-    if (sub === "rub") {
-      renderWashoutStep();
-    } else if (sub === "dry") {
-      initPlateDampSpots();
-      drawWashoutSubstep();
-    } else {
-      studio.resetMeshTexture("coated");
-      const mctx = studio.meshCanvas.getContext("2d");
-      mctx.save();
-      mctx.globalCompositeOperation = "destination-out";
-      mctx.drawImage(game.stencilCanvas, 0, 0, ART_SIZE, ART_SIZE);
-      mctx.restore();
-      studio.refreshMeshTexture();
-      game.maskingSlots = {
-        edge_top: false,
-        edge_bottom: false,
-        edge_left: false,
-        edge_right: false,
-        tombo_top: false,
-        tombo_bottom: false,
-      };
-      drawWashoutSubstep();
-    }
-  } else if (step === "emulsion" && sub) {
-    game.step = "emulsion";
-    updateStepper("emulsion");
-    game.mountSubstep = sub;
-    studio.resetMeshTexture("coated");
-    studio.updateMountFilmTexture(game.stencilCanvas);
-    game.topMarkCm = sub === "tape" ? 22.5 : null;
-    game.bottomMarkCm = sub === "tape" ? 22.5 : null;
-    game.filmOffsetX = sub === "tape" ? 0.3 : 0;
-    game.filmOffsetY = sub === "tape" ? -0.1 : 0;
-    game.filmTaped = false;
-    drawFilmMountSubstep();
-  } else if (step === "print" && sub) {
-    ensurePostMaskingApplied();
-    game.step = "print";
-    updateStepper("print");
-    game.printSubstep = sub;
-    game.selectedInkId = game.order.inkId;
-    game.screenRegX = sub === "reg" ? 0.32 : 0;
-    game.screenRegY = sub === "reg" ? -0.1 : 0;
-    game.garmentX = sub === "fabric" ? -0.28 : 0;
-    game.garmentY = sub === "fabric" ? 0.18 : 0;
-    if (sub === "fabric") {
-      const isTubular = game.order?.garmentType === "tshirt";
-      game.fabricPhase = isTubular ? "dress" : "align";
-      game.dressProgress = isTubular ? 0 : 1;
-      game.fabricTool = "square";
-      game.squareChecked = false;
-      game.squareX = -0.45;
-      game.squareY = -0.35;
-    }
-    studio.setScreenRegOffset(game.screenRegX, game.screenRegY);
-    studio.setGarmentOffset(game.garmentX, game.garmentY);
-    studio.setGarmentOnPlaten(sub === "fabric" || sub === "ink" || sub === "squeegee" || sub === "dry");
-    studio.resetPlatenTexture(sub === "reg" || sub === "glue" ? 0 : 100);
-    if (sub === "glue") {
-      game.gluePct = 0;
-      game.glueGrid.fill(0);
-      game.glueCovered = 0;
-    }
-    studio.setInkBead(sub === "squeegee", 1.0);
-    if (sub === "ink") {
-      resetInkStageState();
-      studio.setScreenArmDown(true);
-    }
-    if (sub === "squeegee") {
-      game.activeInkHex = game.order.inkColor;
-      studio.setActiveInkColor(game.activeInkHex);
-      game.printedCount = 0;
-      resetSqueegeeGarmentState();
-    }
-    drawPrintSubstep();
-  } else if (step === "cleanup" && sub) {
-    ensurePostMaskingApplied();
-    game.step = "cleanup";
-    updateStepper("cleanup");
-    game.cleanupSubstep = sub;
-    if (sub === "scrape") {
-      renderCleanupStep();
-    } else if (sub === "wash") {
-      const G = 10;
-      game.inkWashGrid = new Uint8Array(G * G).fill(1);
-      game.inkWashTotal = G * G;
-      game.inkWashRemaining = G * G;
-      initCleanupPlateLayers(false);
-      studio.setScreenArmDown(false);
-      studio.setStation("cleanup_wash");
-      drawCleanupSubstep();
-    } else if (sub === "tidy") {
-      game.screenRacked = false;
-      game.jarClosed = false;
-      studio.setTidyState({ screenOnRack: false, jarClosed: false });
-      studio.setStation("cleanup_tidy");
-      drawCleanupSubstep();
-    }
-  } else {
-    goToStep(step);
-  }
-
-  devStageBtns.querySelectorAll(".dev-stage-btn").forEach((b) => {
-    const match = b.dataset.step === step && (b.dataset.sub || "") === (sub || "");
-    b.classList.toggle("active", match);
-  });
+  devTools.jumpToDevStage(step, sub);
 }
 
 /**
@@ -6762,82 +5372,7 @@ function jumpToDevStage(step, sub = null) {
  * DO NOT DELETE — shows #dev-entry-box on localhost/127.0.0.1 and keeps it hidden in production.
  */
 function initLocalDevTools() {
-  if (!IS_LOCAL_DEV) return;
-  devEntryBox.classList.remove("hidden");
-
-  devOrderSelect.innerHTML = "";
-  ORDERS.forEach((o, idx) => {
-    const opt = document.createElement("option");
-    opt.value = String(idx);
-    opt.textContent = `${o.clientAvatar} ${o.title} (${o.inkTypeLabel})`;
-    devOrderSelect.appendChild(opt);
-  });
-
-  devStageBtns.innerHTML = "";
-  DEV_STAGES.forEach((st) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "dev-stage-btn";
-    b.textContent = st.label;
-    b.dataset.step = st.step;
-    if (st.sub) b.dataset.sub = st.sub;
-    b.addEventListener("click", () => jumpToDevStage(st.step, st.sub || null));
-    devStageBtns.appendChild(b);
-  });
-
-  devOrderSelect.addEventListener("change", () => {
-    const order = ORDERS[Number(devOrderSelect.value)] || ORDERS[0];
-    const curStep = game.step || "vector";
-    const curSub = curStep === "print" ? game.printSubstep : curStep === "cleanup" ? game.cleanupSubstep : null;
-    startOrder(order);
-    devBar.classList.remove("hidden");
-    jumpToDevStage(curStep, curSub);
-  });
-
-  document.getElementById("btn-open-dev-test").addEventListener("click", () => {
-    devTestActive = true;
-    const order = ORDERS[Number(devOrderSelect.value)] || ORDERS[0];
-    startOrder(order);
-    devBar.classList.remove("hidden");
-    jumpToDevStage("vector");
-  });
-
-  document.getElementById("dev-btn-exit").addEventListener("click", () => {
-    devTestActive = false;
-    devBar.classList.add("hidden");
-    showTitleOverlay();
-  });
-
-  function triggerDevPrintTrouble({ clog = false, bleed = false, faded = false }) {
-    jumpToDevStage("print", "squeegee");
-    game.sqInspecting = true;
-    game.sqViewingScreen = false;
-    game.strokeNum = 2;
-    game.squeegeeMaxV = 1;
-    studio.setStation("press_print");
-    studio.setScreenArmDown(false);
-    studio.setInkBead(false, 1);
-    game.printIssues = { faded, clog, bleed };
-    game.bleedSpots = bleed
-      ? [
-          { x: 112, y: 165, r: 9, fixed: false },
-          { x: 398, y: 295, r: 11, fixed: false },
-          { x: 210, y: 412, r: 8, fixed: false },
-        ]
-      : [];
-    redrawScreenMeshClogOverlay();
-    redrawGarmentWithIssues();
-    renderSqueegeeStageUI();
-    updateToolSwitchBar();
-    setGuideHidden(true);
-  }
-
-  document.getElementById("dev-trig-clog")?.addEventListener("click", () => triggerDevPrintTrouble({ clog: true }));
-  document.getElementById("dev-trig-bleed")?.addEventListener("click", () => triggerDevPrintTrouble({ bleed: true }));
-  document.getElementById("dev-trig-faded")?.addEventListener("click", () => triggerDevPrintTrouble({ faded: true }));
-  document
-    .getElementById("dev-trig-all")
-    ?.addEventListener("click", () => triggerDevPrintTrouble({ clog: true, bleed: true, faded: true }));
+  devTools.initLocalDevTools();
 }
 
 btnReadyNext.addEventListener("click", () => {
@@ -6856,9 +5391,6 @@ btnTutFinish.addEventListener("click", () => {
     resetCurrentStageForPractice();
   }
   setGuideHidden(true);
-});
-document.getElementById("btn-start-tutorial-mode").addEventListener("click", () => {
-  startOrder(ORDERS[0], true);
 });
 
 if (devBtnArtisan) {
@@ -6899,552 +5431,22 @@ document.getElementById("btn-home").addEventListener("click", () => {
 
 /* ---------------- COLLECTION MODE & CUSTOM DESIGN IMPORT ---------------- */
 
-const COLLECTION_STORAGE_KEY = "silkscreen_collection_v1";
-const collectionModal = document.getElementById("collection-modal");
-const colGrid = document.getElementById("col-grid");
-const colCountSub = document.getElementById("col-count-sub");
-const importModal = document.getElementById("import-modal");
-const impFileInput = document.getElementById("imp-file-input");
-const impPreviewCanvas = document.getElementById("imp-preview-canvas");
-const impThreshSlider = document.getElementById("imp-thresh-slider");
-const impThreshVal = document.getElementById("imp-thresh-val");
-const impInvertCheck = document.getElementById("imp-invert-check");
-const impDesignTitle = document.getElementById("imp-design-title");
-const impBodyGrid = document.getElementById("imp-body-grid");
-const impBodyColors = document.getElementById("imp-body-colors");
-const impInkOilBtn = document.getElementById("imp-ink-oil");
-const impInkWaterBtn = document.getElementById("imp-ink-water");
-const impInkColors = document.getElementById("imp-ink-colors");
-const btnStartCustomCraft = document.getElementById("btn-start-custom-craft");
-
-function loadCollection() {
-  try {
-    const raw = localStorage.getItem(COLLECTION_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    // Deduplicate default orders (keep latest/highest entry per default order)
-    const seenDefaultKeys = new Set();
-    const cleaned = [];
-    for (const item of parsed) {
-      if (!item.isCustom) {
-        const key = item.orderId || item.designId || item.title;
-        if (seenDefaultKeys.has(key)) continue;
-        seenDefaultKeys.add(key);
-      }
-      cleaned.push(item);
-    }
-    if (cleaned.length !== parsed.length) {
-      saveCollection(cleaned);
-    }
-    return cleaned;
-  } catch {
-    return [];
-  }
-}
-
-function saveCollection(list) {
-  try {
-    localStorage.setItem(COLLECTION_STORAGE_KEY, JSON.stringify(list.slice(0, 24)));
-  } catch {
-    try {
-      localStorage.setItem(COLLECTION_STORAGE_KEY, JSON.stringify(list.slice(0, 12)));
-    } catch {
-      /* ignore quota errors */
-    }
-  }
-}
-
-function captureGarmentThumbnail() {
-  const thumb = document.createElement("canvas");
-  thumb.width = 256;
-  thumb.height = 256;
-  const ctx = thumb.getContext("2d");
-  ctx.fillStyle = game.order?.garmentColor || "#f3ece0";
-  ctx.fillRect(0, 0, 256, 256);
-  if (studio?.garmentCanvas) {
-    ctx.drawImage(studio.garmentCanvas, 0, 0, 256, 256);
-  }
-  return thumb.toDataURL("image/jpeg", 0.84);
-}
+const collectionCtrl = createCollectionController({
+  game,
+  studio,
+  escapeHtml,
+  setArtisanMode,
+  startOrder,
+  goToStep,
+});
 
 function saveCurrentDesignToCollection(totalScore) {
-  if (!game.order) return;
-  const list = loadCollection();
-  const isCustom = game.order.designId === "custom";
-  const entry = {
-    id: `col-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    orderId: game.order.id || "",
-    designId: game.order.designId || "",
-    title: game.order.title || "無題の作品",
-    bodyLabel: game.order.garmentLabel || "Tシャツ",
-    bodyType: game.order.garmentType || "tshirt",
-    bodyColor: game.order.garmentColor || "#f3ece0",
-    inkName: game.activeInkName || game.order.inkName || "カスタムインク",
-    inkHex: game.activeInkHex || game.order.inkColor || "#1d3557",
-    inkTypeLabel: game.order.inkTypeLabel || "油性インク",
-    isCustom,
-    score: Number.isFinite(totalScore) ? totalScore : 0,
-    profit: game.profit || 0,
-    thumb: captureGarmentThumbnail(),
-    createdAt: new Date().toLocaleString("ja-JP", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    }),
-  };
-
-  if (!isCustom) {
-    // Prevent duplicates for default orders: update existing entry (keep best score)
-    const existingIdx = list.findIndex(
-      (x) =>
-        !x.isCustom &&
-        ((x.orderId && x.orderId === entry.orderId) ||
-          (x.designId && x.designId === entry.designId) ||
-          x.title === entry.title)
-    );
-    if (existingIdx >= 0) {
-      entry.score = Math.max(entry.score, Number(list[existingIdx].score) || 0);
-      list.splice(existingIdx, 1);
-    }
-  }
-
-  list.unshift(entry);
-  saveCollection(list);
+  collectionCtrl.saveCurrentDesignToCollection(totalScore);
 }
-
-const colStageWrap = document.getElementById("col-stage-wrap");
-const col3dCanvas = document.getElementById("col-3d-canvas");
-const colStageTitle = document.getElementById("col-stage-title");
-const colStageSub = document.getElementById("col-stage-sub");
-const btnColSpinToggle = document.getElementById("btn-col-spin-toggle");
-let colModelViewer = null;
-let colSelectedId = null;
-let colSpinning = true;
-
-function getCollectionViewer() {
-  if (!colModelViewer && col3dCanvas) {
-    try {
-      colModelViewer = new CollectionModelViewer(col3dCanvas);
-    } catch {
-      colModelViewer = null;
-    }
-  }
-  return colModelViewer;
-}
-
-function selectCollectionItem(item) {
-  if (!item) return;
-  colSelectedId = item.id;
-  if (colStageWrap) colStageWrap.classList.remove("hidden");
-  if (colStageTitle) colStageTitle.textContent = item.title || "無題の作品";
-  if (colStageSub) {
-    const poseNote =
-      item.bodyType === "tote"
-        ? "👜 モデルが手持ちで展示中（ドラッグで自由回転）"
-        : "🧍 モデルが着用して回転展示中（ドラッグで自由回転）";
-    colStageSub.textContent = `${item.bodyLabel} • ${poseNote}`;
-  }
-  const viewer = getCollectionViewer();
-  if (viewer) {
-    viewer.showItem(item);
-    viewer.setAutoSpin(colSpinning);
-    viewer.setActive(true);
-  }
-  if (colGrid) {
-    colGrid.querySelectorAll(".col-card").forEach((c) => {
-      c.classList.toggle("selected", c.dataset.colId === item.id);
-    });
-  }
-}
-
-function renderCollectionGrid() {
-  if (!colGrid) return;
-  const list = loadCollection();
-  if (colCountSub) colCountSub.textContent = `保存済み ${list.length}作品`;
-  if (list.length === 0) {
-    if (colStageWrap) colStageWrap.classList.add("hidden");
-    colModelViewer?.setActive(false);
-    colGrid.innerHTML = `
-      <div style="grid-column:1/-1;text-align:center;padding:36px 16px;color:#94a3b8;">
-        <div style="font-size:36px;margin-bottom:8px;">🖼</div>
-        <div style="font-weight:700;color:#e2e8f0;margin-bottom:6px;">まだ保存された作品がありません</div>
-        <div style="font-size:12px;">案件を納品（STEP 8）またはオリジナルデザインを制作完了すると、自動でここにコレクションされます。</div>
-      </div>
-    `;
-    return;
-  }
-
-  const activeItem = list.find((x) => x.id === colSelectedId) || list[0];
-  colSelectedId = activeItem.id;
-
-  colGrid.innerHTML = list
-    .map(
-      (item) => `
-    <article class="col-card ${item.id === colSelectedId ? "selected" : ""}" data-col-id="${escapeHtml(item.id)}">
-      <div class="col-thumb-wrap" style="background:${escapeHtml(item.bodyColor)};">
-        <img src="${item.thumb}" alt="${escapeHtml(item.title)}" loading="lazy" />
-        ${item.isCustom ? '<span class="col-custom-badge">ORIGINAL</span>' : ""}
-      </div>
-      <div class="col-meta">
-        <div class="col-title">${escapeHtml(item.title)}</div>
-        <div class="col-tags">
-          <span>${escapeHtml(item.bodyLabel)}</span>
-          <span>
-            <i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${escapeHtml(item.inkHex)};vertical-align:-1px;margin-right:3px;border:1px solid rgba(255,255,255,0.4);"></i>
-            ${escapeHtml(item.inkName)}（${escapeHtml(item.inkTypeLabel)}）
-          </span>
-        </div>
-        <div class="col-foot">
-          <span>⭐ ${item.score}点 • ${escapeHtml(item.createdAt)}</span>
-          <button class="btn btn-ghost btn-sm col-del-btn" type="button" data-del-id="${escapeHtml(item.id)}" style="padding:2px 8px;font-size:11px;">削除</button>
-        </div>
-      </div>
-    </article>
-  `
-    )
-    .join("");
-
-  colGrid.querySelectorAll(".col-card").forEach((card) => {
-    card.addEventListener("click", () => {
-      const found = list.find((x) => x.id === card.dataset.colId);
-      if (found) selectCollectionItem(found);
-    });
-  });
-
-  colGrid.querySelectorAll(".col-del-btn").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const targetId = btn.dataset.delId;
-      const next = loadCollection().filter((x) => x.id !== targetId);
-      saveCollection(next);
-      renderCollectionGrid();
-    });
-  });
-
-  selectCollectionItem(activeItem);
-}
-
-function closeCollectionModal() {
-  collectionModal?.classList.add("hidden");
-  colModelViewer?.setActive(false);
-}
-
-btnColSpinToggle?.addEventListener("click", () => {
-  colSpinning = !colSpinning;
-  colModelViewer?.setAutoSpin(colSpinning);
-  btnColSpinToggle.textContent = colSpinning ? "⏸ 回転停止" : "▶ 回転再開";
-});
-
-document.getElementById("btn-col-zoom-in")?.addEventListener("click", () => {
-  colModelViewer?.adjustZoom(-0.42);
-});
-document.getElementById("btn-col-zoom-out")?.addEventListener("click", () => {
-  colModelViewer?.adjustZoom(0.42);
-});
-document.getElementById("btn-col-zoom-full")?.addEventListener("click", () => {
-  colModelViewer?.setZoom(3.45);
-});
 
 function openCollectionModal() {
-  if (collectionModal) collectionModal.classList.remove("hidden");
-  renderCollectionGrid();
+  collectionCtrl.openCollectionModal();
 }
-
-const IMPORT_BODY_SPECS = {
-  tshirt: {
-    garmentType: "tshirt",
-    garmentLabel: "標準Tシャツ（5.6oz）",
-    packingMethod: "hanger",
-    packingLabel: "ハンガー掛け（ラック収納）",
-    thickness: "standard",
-    thicknessLabel: "標準（5.6oz綿T）",
-  },
-  tote: {
-    garmentType: "tote",
-    garmentLabel: "厚手キャンバストート（12oz）",
-    packingMethod: "pack",
-    packingLabel: "OPP袋詰め → 納品用段ボール梱包",
-    thickness: "thick",
-    thicknessLabel: "厚手（12ozキャンバス）",
-  },
-  apron: {
-    garmentType: "apron",
-    garmentLabel: "薄手コットンエプロン",
-    packingMethod: "pack",
-    packingLabel: "OPP袋詰め → 納品用段ボール梱包",
-    thickness: "thin",
-    thicknessLabel: "薄手（コットンエプロン）",
-  },
-};
-
-const IMPORT_BODY_PALETTE = [
-  { name: "生成り", hex: "#f3ece0" },
-  { name: "ホワイト", hex: "#ffffff" },
-  { name: "ライトグレー", hex: "#e5e7eb" },
-  { name: "ブラック", hex: "#1f2937" },
-  { name: "ネイビー", hex: "#1e3a5f" },
-];
-
-const impState = {
-  img: null,
-  threshold: 145,
-  invert: false,
-  bodyType: "tshirt",
-  bodyColor: "#f3ece0",
-  inkType: "oil",
-  inkId: INK_PALETTE[0].id,
-};
-
-function buildBinarizedStencilFromImage(img, threshold, invert) {
-  const out = document.createElement("canvas");
-  out.width = ART_SIZE;
-  out.height = ART_SIZE;
-  const ctx = out.getContext("2d");
-
-  const tmp = document.createElement("canvas");
-  tmp.width = ART_SIZE;
-  tmp.height = ART_SIZE;
-  const tctx = tmp.getContext("2d");
-  tctx.fillStyle = "#ffffff";
-  tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-
-  const margin = 56;
-  const maxDim = ART_SIZE - margin * 2;
-  const scale = Math.min(maxDim / Math.max(1, img.width), maxDim / Math.max(1, img.height));
-  const dw = img.width * scale;
-  const dh = img.height * scale;
-  const dx = (ART_SIZE - dw) / 2;
-  const dy = (ART_SIZE - dh) / 2;
-  tctx.drawImage(img, dx, dy, dw, dh);
-
-  const srcData = tctx.getImageData(0, 0, ART_SIZE, ART_SIZE);
-  const dstData = ctx.createImageData(ART_SIZE, ART_SIZE);
-  const s = srcData.data;
-  const d = dstData.data;
-
-  for (let i = 0; i < s.length; i += 4) {
-    const lum = 0.299 * s[i] + 0.587 * s[i + 1] + 0.114 * s[i + 2];
-    const isInk = invert ? lum > threshold : lum < threshold;
-    if (isInk) {
-      d[i] = 17;
-      d[i + 1] = 17;
-      d[i + 2] = 17;
-      d[i + 3] = 255;
-    } else {
-      d[i] = 0;
-      d[i + 1] = 0;
-      d[i + 2] = 0;
-      d[i + 3] = 0;
-    }
-  }
-  ctx.putImageData(dstData, 0, 0);
-  return out;
-}
-
-function renderImportPreview() {
-  if (!impPreviewCanvas) return;
-  const ctx = impPreviewCanvas.getContext("2d");
-  const W = impPreviewCanvas.width;
-  const H = impPreviewCanvas.height;
-  ctx.fillStyle = impState.bodyColor || "#f3ece0";
-  ctx.fillRect(0, 0, W, H);
-
-  if (!impState.img) {
-    ctx.fillStyle = "rgba(15,23,42,0.45)";
-    ctx.font = "700 20px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("画像を選択するとここに版下プレビューが表示されます", W / 2, H / 2);
-    return;
-  }
-
-  const stencil = buildBinarizedStencilFromImage(impState.img, impState.threshold, impState.invert);
-  const inkObj = INK_PALETTE.find((x) => x.id === impState.inkId) || INK_PALETTE[0];
-  const tinted = document.createElement("canvas");
-  tinted.width = ART_SIZE;
-  tinted.height = ART_SIZE;
-  const tctx = tinted.getContext("2d");
-  tctx.drawImage(stencil, 0, 0);
-  tctx.globalCompositeOperation = "source-in";
-  tctx.fillStyle = inkObj.hex;
-  tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-
-  ctx.drawImage(tinted, 0, 0, W, H);
-}
-
-function renderImportSwatches() {
-  if (impBodyColors) {
-    impBodyColors.innerHTML = IMPORT_BODY_PALETTE.map(
-      (c) => `
-      <button type="button" class="swatch ${impState.bodyColor === c.hex ? "active" : ""}" data-body-hex="${c.hex}" title="${c.name}" style="background:${c.hex};"></button>
-    `
-    ).join("");
-    impBodyColors.querySelectorAll(".swatch").forEach((b) => {
-      b.addEventListener("click", () => {
-        impState.bodyColor = b.dataset.bodyHex;
-        renderImportSwatches();
-        renderImportPreview();
-      });
-    });
-  }
-  if (impInkColors) {
-    impInkColors.innerHTML = INK_PALETTE.map(
-      (c) => `
-      <button type="button" class="swatch ${impState.inkId === c.id ? "active" : ""}" data-ink-id="${c.id}" title="${c.name}" style="background:${c.hex};"></button>
-    `
-    ).join("");
-    impInkColors.querySelectorAll(".swatch").forEach((b) => {
-      b.addEventListener("click", () => {
-        impState.inkId = b.dataset.inkId;
-        renderImportSwatches();
-        renderImportPreview();
-      });
-    });
-  }
-}
-
-function openImportModal() {
-  renderImportSwatches();
-  renderImportPreview();
-  if (importModal) importModal.classList.remove("hidden");
-}
-
-const customModeModal = document.getElementById("custom-mode-modal");
-document.getElementById("btn-open-custom-mode")?.addEventListener("click", () => {
-  customModeModal?.classList.remove("hidden");
-});
-document.getElementById("btn-close-custom-mode")?.addEventListener("click", () => {
-  customModeModal?.classList.add("hidden");
-});
-
-document.getElementById("btn-open-collection")?.addEventListener("click", () => {
-  customModeModal?.classList.add("hidden");
-  openCollectionModal();
-});
-document.getElementById("btn-close-col")?.addEventListener("click", closeCollectionModal);
-document.getElementById("btn-col-to-import")?.addEventListener("click", () => {
-  closeCollectionModal();
-  openImportModal();
-});
-document.getElementById("btn-open-import")?.addEventListener("click", () => {
-  customModeModal?.classList.add("hidden");
-  openImportModal();
-});
-document.getElementById("btn-close-imp")?.addEventListener("click", () => importModal?.classList.add("hidden"));
-
-impFileInput?.addEventListener("change", (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      impState.img = img;
-      const baseName = file.name.replace(/\.[^.]+$/, "").slice(0, 24);
-      if (impDesignTitle && baseName) impDesignTitle.value = baseName;
-      if (btnStartCustomCraft) {
-        btnStartCustomCraft.disabled = false;
-        btnStartCustomCraft.textContent = "🎨 このデザインでシルクスクリーン制作を始める";
-      }
-      renderImportPreview();
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
-});
-
-impThreshSlider?.addEventListener("input", () => {
-  impState.threshold = Number(impThreshSlider.value);
-  if (impThreshVal) impThreshVal.textContent = String(impState.threshold);
-  renderImportPreview();
-});
-
-impInvertCheck?.addEventListener("change", () => {
-  impState.invert = Boolean(impInvertCheck.checked);
-  renderImportPreview();
-});
-
-impBodyGrid?.querySelectorAll("[data-body]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    impState.bodyType = btn.dataset.body;
-    impBodyGrid.querySelectorAll("[data-body]").forEach((x) => x.classList.toggle("selected", x === btn));
-  });
-});
-
-impInkOilBtn?.addEventListener("click", () => {
-  impState.inkType = "oil";
-  impInkOilBtn.className = "btn btn-primary btn-sm";
-  if (impInkWaterBtn) impInkWaterBtn.className = "btn btn-ghost btn-sm";
-});
-
-impInkWaterBtn?.addEventListener("click", () => {
-  impState.inkType = "water";
-  impInkWaterBtn.className = "btn btn-primary btn-sm";
-  if (impInkOilBtn) impInkOilBtn.className = "btn btn-ghost btn-sm";
-});
-
-btnStartCustomCraft?.addEventListener("click", () => {
-  if (!impState.img) return;
-  const stencilCanvas = buildBinarizedStencilFromImage(impState.img, impState.threshold, impState.invert);
-  setCustomDesignCanvas(stencilCanvas);
-
-  const bodySpec = IMPORT_BODY_SPECS[impState.bodyType] || IMPORT_BODY_SPECS.tshirt;
-  const inkObj = INK_PALETTE.find((x) => x.id === impState.inkId) || INK_PALETTE[0];
-  const recommendedDryer = getRecommendedDryerId({
-    inkType: impState.inkType,
-    thickness: bodySpec.thickness,
-  });
-
-  const customTitle = (impDesignTitle?.value || "").trim() || "オリジナルプリント作品";
-  const customOrder = {
-    id: `custom-${Date.now()}`,
-    title: customTitle,
-    clientName: "オリジナル制作",
-    clientAvatar: "🎨",
-    designId: "custom",
-    garmentType: bodySpec.garmentType,
-    garmentLabel: bodySpec.garmentLabel,
-    packingMethod: bodySpec.packingMethod,
-    packingLabel: bodySpec.packingLabel,
-    thickness: bodySpec.thickness,
-    thicknessLabel: bodySpec.thicknessLabel,
-    inkType: impState.inkType,
-    inkTypeLabel: impState.inkType === "oil" ? "油性インク" : "水性インク",
-    recommendedDryer,
-    garmentColor: impState.bodyColor,
-    inkId: inkObj.id,
-    inkColor: inkObj.hex,
-    inkName: inkObj.name,
-    requiredCoatPasses:
-      (impState.bodyColor === "#1f2937" || impState.bodyColor === "#14161a") && inkObj.id === "white" ? 2 : 1,
-    quantity: 20,
-    interactiveBatch: 2,
-    budget: 36000,
-    materialCost: 13000,
-    idealQuote: 32000,
-    vectorTarget: { threshold: 132, smooth: 2 },
-    exposureTargetSec: 6.0,
-    greeting: "インポートしたオリジナルデザインでシルクスクリーン制作を開始します！",
-    dialogueChoices: [
-      {
-        text: "オリジナルデザインで制作を進めます！",
-        clientReply: "バッチリ仕上げましょう！",
-        bonus: 20,
-      },
-    ],
-  };
-
-  importModal?.classList.add("hidden");
-  setArtisanMode(false);
-  startOrder(customOrder, false);
-  game.scores.quote = 100;
-  game.profit = 19000;
-  game.totalQuote = 32000;
-  goToStep("vector");
-});
 
 document.getElementById("order-filter-bar")?.querySelectorAll(".order-filter-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
@@ -7458,6 +5460,28 @@ document.getElementById("order-filter-bar")?.querySelectorAll(".order-filter-chi
 
 // 🔒 PROTECTED BOOT SEQUENCE (Spec: specs/title-entry.spec.json | Test: npm test)
 // Do NOT remove or bypass these 3 calls — they render the 4 order cards & local DEV test entry.
+const btnTopbarHideMenu = document.getElementById("btn-topbar-hide-menu");
+if (btnTopbarHideMenu) {
+  btnTopbarHideMenu.addEventListener("click", () => {
+    if (!titleOverlay.classList.contains("hidden")) return;
+    if (game.artisanMode) {
+      game.artisanTopbarHidden = !game.artisanTopbarHidden;
+      setGuideHidden(true);
+    } else {
+      setGuideHidden(!game.guideHidden);
+    }
+  });
+}
+const btnArtisanShowMenu = document.getElementById("btn-artisan-show-menu");
+if (btnArtisanShowMenu) {
+  btnArtisanShowMenu.addEventListener("click", () => {
+    if (!titleOverlay.classList.contains("hidden")) return;
+    game.artisanTopbarHidden = false;
+    setGuideHidden(true);
+  });
+}
+
 renderOrderSelection();
+renderReputationUI();
 initLocalDevTools();
 showTitleOverlay();

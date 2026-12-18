@@ -505,36 +505,113 @@ export const ORDERS = [
       },
     ],
   },
+  {
+    id: "order-sakura",
+    title: "春限定・ボタニカルカフェのサクラ色トート（特色調合）",
+    clientName: "花茶房・ソメイ",
+    clientAvatar: "🌸",
+    garmentType: "tote",
+    garmentLabel: "生成りキャンバストート（10oz）",
+    packingMethod: "pack",
+    designId: "sakura",
+    materialCategory: "cotton",
+    thickness: "standard",
+    thicknessLabel: "中厚（10ozキャンバス・特色調合）",
+    inkType: "water",
+    inkTypeLabel: "水性インク（特色調合）",
+    recommendedDryer: "hairdryer",
+    curingPlan: [
+      { pass: 1, stepIndex: 0, role: "final", recommended: ["hairdryer"], label: "ドライヤー本乾燥（水性特色）" },
+    ],
+    garmentColor: "#faf6ef",
+    inkId: "custom_sakura",
+    inkColor: "#dd868e",
+    inkName: "サクラピンク（赤＋白 調合）",
+    requiresInkMix: true,
+    requiredCoatPasses: 1,
+    quantity: 30,
+    interactiveBatch: 2,
+    budget: 39000,
+    materialCost: 14000,
+    idealQuote: 34500,
+    vectorTarget: { threshold: 135, smooth: 1 },
+    exposureTargetSec: 5.5,
+    greeting:
+      "春の新メニュー記念で、手元の既製色にはない優しい「サクラピンク」の水性インクでキャンバストートを30枚刷ってほしいです！赤と白を混ぜて特色を調合していただけますか？",
+    dialogueChoices: [
+      {
+        text: "クリムゾンレッドとピュアホワイトを丁寧に調合して、優しいサクラピンクに仕上げます！",
+        clientReply: "わあ、楽しみです！ぜひお願いします！",
+        bonus: 20,
+      },
+    ],
+  },
 ];
 
-export function evaluateQuote(order, plateFee, unitPrice, dialogueBonus) {
+export function orderRequiresInkMix(order) {
+  if (!order) return false;
+  if (order.requiresInkMix) return true;
+  const target = String(order.inkColor || "").trim().toLowerCase();
+  if (!target) return false;
+  return !INK_PALETTE.some((p) => p.hex.toLowerCase() === target);
+}
+
+export function computeQuoteAssessmentProfile(order, totalQuote) {
+  const baseTotal = Math.max(1, Number(order?.idealQuote || order?.budget || 30000));
+  const priceRatio = totalQuote / baseTotal;
+  const overRatio = Math.max(0, priceRatio - 1.0);
+  const strictness = Number((1 + overRatio * 1.15).toFixed(2));
+  const targetScore = Math.max(70, Math.min(96, Math.round(74 + overRatio * 55)));
+
+  let tierLabel = "標準相場（標準査定）";
+  let tierColor = "#86efac";
+  if (priceRatio <= 0.92) {
+    tierLabel = "良心的価格（査定ゆるめ）";
+    tierColor = "#7dd3fc";
+  } else if (priceRatio <= 1.06) {
+    tierLabel = "標準相場（標準査定）";
+    tierColor = "#86efac";
+  } else if (priceRatio <= 1.22) {
+    tierLabel = "強気見積もり（査定やや厳格）";
+    tierColor = "#fde047";
+  } else {
+    tierLabel = "高単価プレミアム（査定・超厳格！）";
+    tierColor = "#fca5a5";
+  }
+
+  return { baseTotal, priceRatio, strictness, targetScore, tierLabel, tierColor };
+}
+
+export function evaluateQuote(order, plateFee, unitPrice, dialogueBonus = 16) {
   const totalQuote = plateFee + unitPrice * order.quantity;
   const profit = totalQuote - order.materialCost;
+  const profile = computeQuoteAssessmentProfile(order, totalQuote);
 
-  if (totalQuote > order.budget * 1.15) {
+  if (totalQuote > order.budget * 1.45) {
     return {
       accepted: false,
       totalQuote,
       profit: 0,
       quoteScore: 30,
-      message: `「うーん、¥${totalQuote.toLocaleString()} はご予算（¥${order.budget.toLocaleString()}前後）を少しオーバーしていますね…もう少し調整していただけますか？」`,
+      ...profile,
+      message: `「さすがに ¥${totalQuote.toLocaleString()} はご予算（¥${order.budget.toLocaleString()}前後）を大きく超えており難しいです…もう少し調整いただけますか？」`,
     };
   }
 
   const diffRatio = Math.abs(totalQuote - order.idealQuote) / order.idealQuote;
-  let priceScore = Math.round(80 - diffRatio * 140);
+  let priceScore = Math.round(82 - diffRatio * 95);
   if (profit < 4000) priceScore -= 15;
-  priceScore = Math.max(35, Math.min(80, priceScore));
+  priceScore = Math.max(45, Math.min(84, priceScore));
 
   const quoteScore = Math.max(0, Math.min(100, priceScore + dialogueBonus));
 
   let feedback;
   if (totalQuote <= order.idealQuote * 1.06 && totalQuote >= order.idealQuote * 0.88) {
-    feedback = `「¥${totalQuote.toLocaleString()} ですね！とても納得感のあるお見積もりです。ぜひこの内容で制作をお願いします！」`;
+    feedback = `「¥${totalQuote.toLocaleString()} ですね！相場通りの納得できるお見積もりです。ぜひ制作をお願いします！」`;
   } else if (totalQuote < order.idealQuote * 0.88) {
-    feedback = `「わあ、¥${totalQuote.toLocaleString()} はすごく良心的ですね！ぜひお願いします！（※利益が少し薄めです）」`;
+    feedback = `「わあ、¥${totalQuote.toLocaleString()} はとても良心的ですね！ぜひお願いします！」`;
   } else {
-    feedback = `「¥${totalQuote.toLocaleString()} ですね、少し高めですがクオリティに期待してお願いすることにします！」`;
+    feedback = `「¥${totalQuote.toLocaleString()} ですね、少し高めですが仕上がりのクオリティ（期待スコア ${profile.targetScore}点以上）に期待してお願いすることにします！」`;
   }
 
   return {
@@ -542,6 +619,7 @@ export function evaluateQuote(order, plateFee, unitPrice, dialogueBonus) {
     totalQuote,
     profit,
     quoteScore,
+    ...profile,
     message: feedback,
   };
 }

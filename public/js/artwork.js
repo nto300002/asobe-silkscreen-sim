@@ -254,6 +254,34 @@ export function drawDesignMotif(ctx, designId, size = ART_SIZE) {
     ctx.font = "900 28px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("3D PRINT LAB", cx, cy + 132);
+  } else if (designId === "sakura") {
+    // 5-petal cherry blossom botanical crest
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+      ctx.save();
+      ctx.translate(cx, cy - 26);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.bezierCurveTo(-44, -44, -46, -118, -10, -124);
+      ctx.lineTo(0, -104);
+      ctx.lineTo(10, -124);
+      ctx.bezierCurveTo(46, -118, 44, -44, 0, -14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(cx, cy - 26, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.beginPath();
+    ctx.arc(cx, cy - 26, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = "900 26px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("SAKURA CAFE", cx, cy + 146);
   } else {
     ctx.beginPath();
     ctx.arc(cx, cy - 38, 94, 0, Math.PI * 2);

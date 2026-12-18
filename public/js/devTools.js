@@ -1,0 +1,328 @@
+/**
+ * Local-only DEV Test Toolbar & Stage Jumper (never shown in production).
+ * Extracted from app.js to keep core orchestration lean.
+ */
+import {
+  ART_SIZE,
+  drawDesignMotif,
+  drawCenterRegistrationMarks,
+  buildPrintableStencil,
+} from "./artwork.js";
+import { ORDERS } from "./orders.js";
+
+export const DEV_STAGES = [
+  { label: "1.見積り", step: "quote" },
+  { label: "2.PCベクター", step: "vector" },
+  { label: "3-1.22.5cm印", step: "emulsion", sub: "mark" },
+  { label: "3-2.フィルム貼", step: "emulsion", sub: "tape" },
+  { label: "4.UV露光", step: "exposure" },
+  { label: "5-1.雑巾現像", step: "washout", sub: "rub" },
+  { label: "5-2.版ドライヤー", step: "washout", sub: "dry" },
+  { label: "5-3.マスキング", step: "washout", sub: "mask" },
+  { label: "5-4.2回目露光", step: "washout", sub: "post_expose" },
+  { label: "6-1.トンボ合", step: "print", sub: "reg" },
+  { label: "6-2.スプレー糊", step: "print", sub: "glue" },
+  { label: "6-3.生地＆曲尺", step: "print", sub: "fabric" },
+  { label: "6-4.インク", step: "print", sub: "ink" },
+  { label: "6-5.スキージ", step: "print", sub: "squeegee" },
+  { label: "6-6.乾燥機", step: "print", sub: "dry" },
+  { label: "6-7.納品梱包", step: "print", sub: "pack" },
+  { label: "7-1.インク回収", step: "cleanup", sub: "scrape" },
+  { label: "7-2.雑巾版洗", step: "cleanup", sub: "wash" },
+  { label: "7-3.乾燥収納", step: "cleanup", sub: "tidy" },
+  { label: "8.納品", step: "result" },
+];
+
+export function createDevTools(deps) {
+  const {
+    isLocalDev,
+    game,
+    studio,
+    startOrder,
+    cleanupActiveStage,
+    updateStepper,
+    renderWashoutStep,
+    initPlateDampSpots,
+    drawWashoutSubstep,
+    drawFilmMountSubstep,
+    ensurePostMaskingApplied,
+    resetInkStageState,
+    resetSqueegeeGarmentState,
+    drawPrintSubstep,
+    renderCleanupStep,
+    initCleanupPlateLayers,
+    drawCleanupSubstep,
+    goToStep,
+    showTitleOverlay,
+    redrawScreenMeshClogOverlay,
+    redrawGarmentWithIssues,
+    renderSqueegeeStageUI,
+    updateToolSwitchBar,
+    setGuideHidden,
+    onDevTestActiveChange,
+  } = deps;
+
+  const devEntryBox = document.getElementById("dev-entry-box");
+  const devBar = document.getElementById("dev-bar");
+  const devOrderSelect = document.getElementById("dev-order-select");
+  const devStageBtns = document.getElementById("dev-stage-btns");
+
+  function seedDevPrerequisites(order, targetStep, targetSub) {
+    const sharp = document.createElement("canvas");
+    sharp.width = ART_SIZE;
+    sharp.height = ART_SIZE;
+    const sctx = sharp.getContext("2d");
+    drawDesignMotif(sctx, order.designId, ART_SIZE);
+    drawCenterRegistrationMarks(sctx, ART_SIZE);
+    game.stencilCanvas = sharp;
+    game.printableStencil = buildPrintableStencil(sharp);
+    studio.updateFilmCanvas(sharp, true);
+
+    if (!game.scores.quote) game.scores.quote = 90;
+    if (!game.scores.vector) game.scores.vector = 100;
+    if (!game.scores.emulsion) game.scores.emulsion = 92;
+    if (!game.scores.exposure) game.scores.exposure = 95;
+    if (!game.scores.washout) game.scores.washout = 96;
+    if (!game.scores.print) game.scores.print = 90;
+    if (!game.scores.cleanup) game.scores.cleanup = 94;
+    if (!game.profit) game.profit = order.idealQuote - order.materialCost;
+
+    if (targetStep === "print" || targetStep === "cleanup" || targetStep === "result") {
+      studio.resetMeshTexture("coated");
+      const mctx = studio.meshCanvas.getContext("2d");
+      mctx.save();
+      mctx.globalCompositeOperation = "destination-out";
+      mctx.drawImage(game.stencilCanvas, 0, 0, ART_SIZE, ART_SIZE);
+      mctx.restore();
+      studio.refreshMeshTexture();
+    }
+
+    if (
+      (targetStep === "print" && targetSub === "dry") ||
+      targetStep === "cleanup" ||
+      targetStep === "result"
+    ) {
+      studio.resetGarmentTexture(order.garmentColor);
+      const gctx = studio.garmentCanvas.getContext("2d");
+      const tmp = document.createElement("canvas");
+      tmp.width = ART_SIZE;
+      tmp.height = ART_SIZE;
+      const tctx = tmp.getContext("2d");
+      tctx.drawImage(game.printableStencil, 0, 0, ART_SIZE, ART_SIZE);
+      tctx.globalCompositeOperation = "source-in";
+      tctx.fillStyle = order.inkColor;
+      tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
+      gctx.drawImage(tmp, 0, 0);
+      studio.refreshGarmentTexture();
+      studio.setGarmentOnPlaten(true);
+    }
+  }
+
+  function jumpToDevStage(step, sub = null) {
+    if (!isLocalDev) return;
+    if (!game.order) {
+      startOrder(ORDERS[0]);
+    }
+    cleanupActiveStage();
+    seedDevPrerequisites(game.order, step, sub);
+
+    if (step === "washout" && sub) {
+      game.step = "washout";
+      updateStepper("washout");
+      game.washSubstep = sub;
+      if (sub === "rub") {
+        renderWashoutStep();
+      } else if (sub === "dry") {
+        initPlateDampSpots();
+        drawWashoutSubstep();
+      } else {
+        studio.resetMeshTexture("coated");
+        const mctx = studio.meshCanvas.getContext("2d");
+        mctx.save();
+        mctx.globalCompositeOperation = "destination-out";
+        mctx.drawImage(game.stencilCanvas, 0, 0, ART_SIZE, ART_SIZE);
+        mctx.restore();
+        studio.refreshMeshTexture();
+        game.maskingSlots = {
+          edge_top: false,
+          edge_bottom: false,
+          edge_left: false,
+          edge_right: false,
+          tombo_top: false,
+          tombo_bottom: false,
+        };
+        drawWashoutSubstep();
+      }
+    } else if (step === "emulsion" && sub) {
+      game.step = "emulsion";
+      updateStepper("emulsion");
+      game.mountSubstep = sub;
+      studio.resetMeshTexture("coated");
+      studio.updateMountFilmTexture(game.stencilCanvas);
+      game.topMarkCm = sub === "tape" ? 22.5 : null;
+      game.bottomMarkCm = sub === "tape" ? 22.5 : null;
+      game.filmOffsetX = sub === "tape" ? 0.3 : 0;
+      game.filmOffsetY = sub === "tape" ? -0.1 : 0;
+      game.filmTaped = false;
+      drawFilmMountSubstep();
+    } else if (step === "print" && sub) {
+      ensurePostMaskingApplied();
+      game.step = "print";
+      updateStepper("print");
+      game.printSubstep = sub;
+      game.selectedInkId = game.order.inkId;
+      game.screenRegX = sub === "reg" ? 0.32 : 0;
+      game.screenRegY = sub === "reg" ? -0.1 : 0;
+      game.garmentX = sub === "fabric" ? -0.28 : 0;
+      game.garmentY = sub === "fabric" ? 0.18 : 0;
+      if (sub === "fabric") {
+        const isTubular = game.order?.garmentType === "tshirt";
+        game.fabricPhase = isTubular ? "dress" : "align";
+        game.dressProgress = isTubular ? 0 : 1;
+        game.fabricTool = "square";
+        game.squareChecked = false;
+        game.squareX = -0.45;
+        game.squareY = -0.35;
+      }
+      studio.setScreenRegOffset(game.screenRegX, game.screenRegY);
+      studio.setGarmentOffset(game.garmentX, game.garmentY);
+      studio.setGarmentOnPlaten(sub === "fabric" || sub === "ink" || sub === "squeegee" || sub === "dry");
+      studio.resetPlatenTexture(sub === "reg" || sub === "glue" ? 0 : 100);
+      if (sub === "glue") {
+        game.gluePct = 0;
+        game.glueGrid.fill(0);
+        game.glueCovered = 0;
+      }
+      studio.setInkBead(sub === "squeegee", 1.0);
+      if (sub === "ink") {
+        resetInkStageState();
+        studio.setScreenArmDown(true);
+      }
+      if (sub === "squeegee") {
+        game.activeInkHex = game.order.inkColor;
+        studio.setActiveInkColor(game.activeInkHex);
+        game.printedCount = 0;
+        resetSqueegeeGarmentState();
+      }
+      drawPrintSubstep();
+    } else if (step === "cleanup" && sub) {
+      ensurePostMaskingApplied();
+      game.step = "cleanup";
+      updateStepper("cleanup");
+      game.cleanupSubstep = sub;
+      if (sub === "scrape") {
+        renderCleanupStep();
+      } else if (sub === "wash") {
+        const G = 10;
+        game.inkWashGrid = new Uint8Array(G * G).fill(1);
+        game.inkWashTotal = G * G;
+        game.inkWashRemaining = G * G;
+        initCleanupPlateLayers(false);
+        studio.setScreenArmDown(false);
+        studio.setStation("cleanup_wash");
+        drawCleanupSubstep();
+      } else if (sub === "tidy") {
+        game.screenRacked = false;
+        game.jarClosed = false;
+        studio.setTidyState({ screenOnRack: false, jarClosed: false });
+        studio.setStation("cleanup_tidy");
+        drawCleanupSubstep();
+      }
+    } else {
+      goToStep(step);
+    }
+
+    devStageBtns?.querySelectorAll(".dev-stage-btn").forEach((b) => {
+      const match = b.dataset.step === step && (b.dataset.sub || "") === (sub || "");
+      b.classList.toggle("active", match);
+    });
+  }
+
+  function initLocalDevTools() {
+    if (!isLocalDev) return;
+    devEntryBox?.classList.remove("hidden");
+
+    if (devOrderSelect) {
+      devOrderSelect.innerHTML = "";
+      ORDERS.forEach((o, idx) => {
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = `${o.clientAvatar} ${o.title} (${o.inkTypeLabel})`;
+        devOrderSelect.appendChild(opt);
+      });
+    }
+
+    if (devStageBtns) {
+      devStageBtns.innerHTML = "";
+      DEV_STAGES.forEach((st) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "dev-stage-btn";
+        b.textContent = st.label;
+        b.dataset.step = st.step;
+        if (st.sub) b.dataset.sub = st.sub;
+        b.addEventListener("click", () => jumpToDevStage(st.step, st.sub || null));
+        devStageBtns.appendChild(b);
+      });
+    }
+
+    devOrderSelect?.addEventListener("change", () => {
+      const order = ORDERS[Number(devOrderSelect.value)] || ORDERS[0];
+      const curStep = game.step || "vector";
+      const curSub = curStep === "print" ? game.printSubstep : curStep === "cleanup" ? game.cleanupSubstep : null;
+      startOrder(order);
+      devBar?.classList.remove("hidden");
+      jumpToDevStage(curStep, curSub);
+    });
+
+    document.getElementById("btn-open-dev-test")?.addEventListener("click", () => {
+      onDevTestActiveChange(true);
+      const order = ORDERS[Number(devOrderSelect?.value)] || ORDERS[0];
+      startOrder(order);
+      devBar?.classList.remove("hidden");
+      jumpToDevStage("vector");
+    });
+
+    document.getElementById("dev-btn-exit")?.addEventListener("click", () => {
+      onDevTestActiveChange(false);
+      devBar?.classList.add("hidden");
+      showTitleOverlay();
+    });
+
+    function triggerDevPrintTrouble({ clog = false, bleed = false, faded = false }) {
+      jumpToDevStage("print", "squeegee");
+      game.sqInspecting = true;
+      game.sqViewingScreen = false;
+      game.strokeNum = 2;
+      game.squeegeeMaxV = 1;
+      studio.setStation("press_print");
+      studio.setScreenArmDown(false);
+      studio.setInkBead(false, 1);
+      game.printIssues = { faded, clog, bleed };
+      game.bleedSpots = bleed
+        ? [
+            { x: 112, y: 165, r: 9, fixed: false },
+            { x: 398, y: 295, r: 11, fixed: false },
+            { x: 210, y: 412, r: 8, fixed: false },
+          ]
+        : [];
+      redrawScreenMeshClogOverlay();
+      redrawGarmentWithIssues();
+      renderSqueegeeStageUI();
+      updateToolSwitchBar();
+      setGuideHidden(true);
+    }
+
+    document.getElementById("dev-trig-clog")?.addEventListener("click", () => triggerDevPrintTrouble({ clog: true }));
+    document.getElementById("dev-trig-bleed")?.addEventListener("click", () => triggerDevPrintTrouble({ bleed: true }));
+    document.getElementById("dev-trig-faded")?.addEventListener("click", () => triggerDevPrintTrouble({ faded: true }));
+    document
+      .getElementById("dev-trig-all")
+      ?.addEventListener("click", () => triggerDevPrintTrouble({ clog: true, bleed: true, faded: true }));
+  }
+
+  return {
+    jumpToDevStage,
+    initLocalDevTools,
+  };
+}

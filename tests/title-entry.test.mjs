@@ -27,6 +27,7 @@ const REQUIRED_ORDER_IDS = [
   "order-hoodie",
   "order-workwear",
   "order-puff",
+  "order-sakura",
 ];
 
 function stripModuleLines(code) {
@@ -163,14 +164,41 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
       setAutoSpin() {}
     },
     renderDryingStage: () => {},
+    renderQuoteStage: () => {},
+    renderVectorStage: () => {},
+    renderResultStage: () => {},
+    computeFinalAssessment: () => ({ rawTotalScore: 90, strictness: 1, totalScore: 90, stars: 5 }),
+    renderHandInkPaletteUI: () => {},
+    renderPanelInkSelectUI: () => {},
+    playReadyPing: () => {},
+    playClearChime: () => {},
+    startSprayGlueSfx: () => {},
+    stopSprayGlueSfx: () => {},
   };
 
-  vm.runInNewContext('"use strict";\n' + stripModuleLines(appCode), sandbox, { filename: "public/js/app.js" });
+  const devToolsCode = fs.readFileSync(path.join(ROOT, "public/js/devTools.js"), "utf8");
+  const collectionModalCode = fs.readFileSync(path.join(ROOT, "public/js/collectionModal.js"), "utf8");
+  vm.runInNewContext(
+    '"use strict";\n' +
+      stripModuleLines(devToolsCode) +
+      "\n" +
+      stripModuleLines(collectionModalCode) +
+      "\n" +
+      stripModuleLines(appCode),
+    sandbox,
+    { filename: "public/js/app.js" }
+  );
   return { elMap, ORDERS };
 }
 
-test("All public/js/*.js and components/*.js files parse in strict mode with zero syntax errors", () => {
-  const dirs = [path.join(ROOT, "public/js"), path.join(ROOT, "public/js/components")];
+test("All public/js/*.js, components/*.js, stages/*.js, and scene/*/*.js files parse in strict mode with zero syntax errors", () => {
+  const dirs = [
+    path.join(ROOT, "public/js"),
+    path.join(ROOT, "public/js/components"),
+    path.join(ROOT, "public/js/stages"),
+    path.join(ROOT, "public/js/scene/props"),
+    path.join(ROOT, "public/js/scene/stations"),
+  ];
   const files = dirs.flatMap((d) =>
     fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith(".js")).map((f) => path.join(d, f)) : []
   );
@@ -214,6 +242,10 @@ test("Every relative named ES module import matches an actual export", () => {
 test("Real StudioScene constructor in public/js/scene.js executes without throwing", () => {
   const sceneCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene.js"), "utf8"));
   const heatPressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/heatPress.js"), "utf8"));
+  const dryersCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/dryers.js"), "utf8"));
+  const rotaryPressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/rotaryPress.js"), "utf8"));
+  const conveyorDryerCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/conveyorDryer.js"), "utf8"));
+  const packingCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/packing.js"), "utf8"));
   const garmentDressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garmentDress.js"), "utf8"));
   const tshirtMeshCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garments/tshirtMesh.js"), "utf8"));
   const noop = () => {};
@@ -311,13 +343,16 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
   assert.doesNotThrow(() => {
     vm.runInNewContext(
       '"use strict";\n' +
-        tshirtMeshCode +
-        "\n" +
-        garmentDressCode +
-        "\n" +
-        heatPressCode +
-        "\n" +
-        sceneCode +
+        [
+          tshirtMeshCode,
+          garmentDressCode,
+          heatPressCode,
+          dryersCode,
+          rotaryPressCode,
+          conveyorDryerCode,
+          packingCode,
+          sceneCode,
+        ].join("\n") +
         '\nnew StudioScene({ style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 800 }) });',
       sandbox,
       { filename: "public/js/scene.js" }
@@ -333,16 +368,16 @@ test("Every getElementById() in app.js exists in public/index.html", () => {
   assert.deepEqual(missing, [], `Missing DOM IDs in public/index.html: ${missing.join(", ")}`);
 });
 
-test("Booting on localhost renders all 9 order cards with per-card artisan trigger and shows #dev-entry-box", () => {
+test("Booting on localhost renders all 10 order cards with per-card artisan trigger and shows #dev-entry-box", () => {
   const { elMap, ORDERS } = runAppBoot("localhost");
-  assert.equal(ORDERS.length, 9, "ORDERS must contain 9 orders");
+  assert.equal(ORDERS.length, 10, "ORDERS must contain 10 orders");
   assert.deepEqual(
     ORDERS.map((o) => o.id),
     REQUIRED_ORDER_IDS,
-    "All 9 required order IDs must be present"
+    "All 10 required order IDs must be present"
   );
   const cards = elMap.get("order-grid").children;
-  assert.equal(cards.length, 9, "9 order cards must be rendered into #order-grid");
+  assert.equal(cards.length, 10, "10 order cards must be rendered into #order-grid");
   assert.ok(
     cards.every((c) => c.innerHTML.includes("order-artisan-btn")),
     "Each order card must include an inline Artisan Mode icon button"
@@ -354,10 +389,10 @@ test("Booting on localhost renders all 9 order cards with per-card artisan trigg
   );
 });
 
-test("Title screen still renders all 9 orders and #dev-entry-box even if WebGL / StudioScene throws", () => {
+test("Title screen still renders all 10 orders and #dev-entry-box even if WebGL / StudioScene throws", () => {
   const { elMap } = runAppBoot("localhost", { throwWebGL: true });
   const cards = elMap.get("order-grid").children;
-  assert.equal(cards.length, 9, "9 order cards must still render if WebGL fails");
+  assert.equal(cards.length, 10, "10 order cards must still render if WebGL fails");
   assert.ok(
     cards.every((c) => c.innerHTML.includes("order-artisan-btn")),
     "Each order card must still include an Artisan Mode icon button if WebGL fails"
@@ -369,9 +404,9 @@ test("Title screen still renders all 9 orders and #dev-entry-box even if WebGL /
   );
 });
 
-test("Booting on production hostname renders all 9 order cards and hides #dev-entry-box", () => {
+test("Booting on production hostname renders all 10 order cards and hides #dev-entry-box", () => {
   const { elMap } = runAppBoot("asobe-silkscreen-sim.workers.dev");
-  assert.equal(elMap.get("order-grid").children.length, 9, "9 order cards must be rendered in production");
+  assert.equal(elMap.get("order-grid").children.length, 10, "10 order cards must be rendered in production");
   assert.equal(
     elMap.get("dev-entry-box").classList.contains("hidden"),
     true,
@@ -379,7 +414,7 @@ test("Booting on production hostname renders all 9 order cards and hides #dev-en
   );
 });
 
-test("Spec-DSL specs/title-entry.spec.json exists and declares 9 required orders", () => {
+test("Spec-DSL specs/title-entry.spec.json exists and declares 10 required orders", () => {
   const spec = JSON.parse(fs.readFileSync(SPEC_PATH, "utf8"));
   assert.equal(spec.id, "title-entry");
   assert.deepEqual(spec.types.OrderId.values, REQUIRED_ORDER_IDS);

@@ -319,6 +319,8 @@ body {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .col-thumb {
@@ -541,9 +543,6 @@ body.artisan-mode .ps-compact-meter {
   border-radius: 8px;
 }
 
-.panel-eyebrow {
-  padding-right: 0;
-}
 
 .panel.hidden,
 .hidden {
@@ -573,6 +572,7 @@ body:not(.guide-visible) #screen-face-badge {
 }
 
 .panel-eyebrow {
+  padding-right: 0;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.09em;
@@ -816,14 +816,15 @@ body:not(.guide-visible) #screen-face-badge {
 }
 
 .tool-switch-bar .btn-ghost {
-  background: rgba(51, 65, 85, 0.95);
-  border: 1.5px solid #94a3b8;
-  color: #f8fafc;
+  background: rgba(71, 85, 105, 0.72);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.38);
 }
 
 .tool-switch-bar .btn-ghost:hover:not(:disabled) {
-  background: #475569;
+  background: rgba(100, 116, 139, 0.85);
   border-color: #fde047;
+  color: #f8fafc;
 }
 
 /* Screen Face Indicator Badge (Front Recessed vs Back Flat — inline inside Guide Panel!) */
@@ -1362,6 +1363,7 @@ body:not(.guide-visible) #screen-face-badge {
 }
 
 .order-card {
+  position: relative;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
@@ -1554,6 +1556,7 @@ body:not(.guide-visible) #screen-face-badge {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
 }
 
 .gm-tab-icon {
@@ -2663,17 +2666,12 @@ select option:checked {
 }
 
 /* Per-Order Artisan Mode Icon Button + Hover Tooltip */
-.order-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-
 .order-card-foot {
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -2683,6 +2681,8 @@ select option:checked {
   font-size: 11px;
   color: #94a3b8;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .order-artisan-wrap {
@@ -2703,6 +2703,8 @@ select option:checked {
   font-size: 11.5px;
   font-weight: 800;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -2798,10 +2800,6 @@ select option:checked {
   color: #7dd3fc;
 }
 
-.col-card {
-  cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
-}
 
 .col-card.selected {
   border-color: #38bdf8;
@@ -2837,36 +2835,51 @@ select option:checked {
 /* Title Screen 9-Order Compact Grid + Material Filter Chips */
 .order-section-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 12px;
 }
 
 .order-filter-bar {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.24);
 }
 
 .order-filter-chip {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(15, 23, 42, 0.7);
-  color: #cbd5e1;
-  font-size: 11px;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 15px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  background: rgba(51, 65, 85, 0.78);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
 }
 
-.order-filter-chip.active,
 .order-filter-chip:hover {
-  background: rgba(245, 158, 11, 0.22);
-  border-color: #fbbf24;
-  color: #fef08a;
+  background: rgba(71, 85, 105, 0.95);
+  border-color: #fde047;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.order-filter-chip.active {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  border-color: #fef08a;
+  color: #1c1917;
+  box-shadow: 0 3px 14px rgba(245, 158, 11, 0.45);
+  transform: none;
 }
 
 @media (min-width: 960px) {
@@ -2965,9 +2978,6 @@ select option:checked {
 }
 
 /* ---------------- STEP 1 MAIL HELP BUBBLE & ESTIMATE FILE TAB ---------------- */
-.gm-tab {
-  cursor: pointer;
-}
 .gm-help-wrap {
   position: relative;
   display: inline-flex;
@@ -3104,15 +3114,6 @@ select option:checked {
 }
 
 /* Unified gray style for incomplete items in #tool-switch-bar */
-.tool-switch-bar .btn-ghost {
-  background: rgba(71, 85, 105, 0.72);
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.38);
-}
-.tool-switch-bar .btn-ghost:hover:not(:disabled) {
-  background: rgba(100, 116, 139, 0.85);
-  color: #f8fafc;
-}
 .tool-switch-bar .btn-ghost:disabled {
   opacity: 0.45;
 }
@@ -3130,4 +3131,210 @@ select option:checked {
   font-weight: 800;
   box-shadow: 0 0 14px rgba(34, 197, 94, 0.5);
   cursor: default;
+}
+
+/* Compact order cards with hover-reveal detail tags popover */
+.order-card:hover,
+.order-card:focus-within {
+  z-index: 25;
+}
+.order-tags-hover {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: calc(100% + 8px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.97);
+  border: 1.5px solid rgba(251, 191, 36, 0.65);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+  pointer-events: none;
+  z-index: 35;
+}
+.order-tags-hover::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: 24px;
+  width: 11px;
+  height: 11px;
+  background: rgba(15, 23, 42, 0.97);
+  border-left: 1.5px solid rgba(251, 191, 36, 0.65);
+  border-top: 1.5px solid rgba(251, 191, 36, 0.65);
+  transform: rotate(45deg);
+}
+.order-card:hover .order-tags-hover,
+.order-card:focus-within .order-tags-hover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.order-tags-hover .tag {
+  background: rgba(255, 255, 255, 0.12);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.order-foot-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+.order-tutorial-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #bae6fd;
+  background: linear-gradient(135deg, #38bdf8, #22d3ee);
+  color: #082f49;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.35);
+  transition: filter 0.16s ease, transform 0.14s ease;
+}
+.order-tutorial-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+/* ---------------- STUDIO REPUTATION GAUGE & STEP 1 BOTTOM TUTORIAL ---------------- */
+.rep-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+  white-space: nowrap;
+}
+.rep-mini-track {
+  width: 54px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+.rep-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #4ade80);
+  transition: width 0.35s ease;
+}
+.title-rep-bar {
+  margin: 10px 0 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.title-rep-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #e2e8f0;
+}
+.rep-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+.rep-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #22c55e);
+  transition: width 0.4s ease;
+}
+.title-rep-sub {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.gm-bottom-tutorial {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: rgba(15, 23, 42, 0.96);
+  border-top: 1.5px solid rgba(56, 189, 248, 0.45);
+  font-size: 12px;
+  color: #e2e8f0;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+.gm-tut-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #38bdf8, #22d3ee);
+  color: #082f49;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.topbar-hide-btn {
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.topbar-hide-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: #fbbf24;
+  color: #fef08a;
+}
+
+.floating-restore-menu-btn {
+  position: fixed;
+  top: 12px;
+  left: 16px;
+  z-index: 26;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(15, 23, 42, 0.88);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.floating-restore-menu-btn:hover {
+  background: rgba(30, 41, 59, 0.96);
+  border-color: #fde047;
+  transform: translateY(-1px);
 }

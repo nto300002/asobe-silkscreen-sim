@@ -4,6 +4,8 @@
  * and handles Google OAuth 2.0 (PKCE) / local mock auth with account-scoped data isolation.
  */
 
+import { computeFinalAssessment } from "../public/js/scoring.js";
+
 const SESSION_COOKIE_NAME = "ss_session";
 const OAUTH_TX_COOKIE_NAME = "ss_oauth_tx";
 const SESSION_MAX_AGE_SEC = 14 * 24 * 60 * 60; // 14 days
@@ -666,7 +668,7 @@ async function handlePatchMe(request, env) {
       if (typeof rawVal === "boolean") {
         nextPrefs[key] = rawVal;
       } else if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
-        nextPrefs[key] = rawVal;
+        nextPrefs[key] = key === "reputation" ? clampInt(rawVal, 0, 100, 50) : rawVal;
       } else if (typeof rawVal === "string") {
         nextPrefs[key] = rawVal.slice(0, 200);
       } else if (rawVal === null) {
@@ -839,15 +841,15 @@ async function handlePostScore(request, env) {
   const printScore = clampInt(body.printScore, 0, 100);
   const cleanupScore = clampInt(body.cleanupScore, 0, 100);
 
-  // Recompute weighted total on the server so scores stay consistent (80% craft, 20% quote/client)
-  const totalScore = Math.round(
-    quoteScore * 0.20 +
-    vectorScore * 0.15 +
-    plateScore * 0.25 +
-    printScore * 0.25 +
-    cleanupScore * 0.15
-  );
-  const stars = totalScore >= 90 ? 5 : totalScore >= 78 ? 4 : totalScore >= 64 ? 3 : totalScore >= 48 ? 2 : 1;
+  // Recompute weighted total & strictness penalty using the shared scoring module
+  const { totalScore, stars } = computeFinalAssessment({
+    quoteScore,
+    vectorScore,
+    plateScore,
+    printScore,
+    cleanupScore,
+    quoteStrictness: body.quoteStrictness,
+  });
   const profit = clampInt(body.profit, -50000, 500000, 0);
 
   await ensureSchema(env.DB);

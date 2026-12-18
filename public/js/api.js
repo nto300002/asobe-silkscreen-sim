@@ -3,6 +3,8 @@
  * Falls back gracefully to localStorage if Worker DB is unavailable.
  */
 
+import { computeFinalAssessment } from "./scoring.js";
+
 const LOCAL_KEY = "silkscreen_studio_scores_v1";
 
 function loadLocalScores() {
@@ -102,18 +104,20 @@ export async function fetchLeaderboard(limit = 12, scope = "global") {
 }
 
 export async function submitScore(payload) {
+  const { totalScore, stars } = computeFinalAssessment({
+    quoteScore: payload.quoteScore,
+    vectorScore: payload.vectorScore,
+    plateScore: payload.plateScore,
+    printScore: payload.printScore,
+    cleanupScore: payload.cleanupScore,
+    quoteStrictness: payload.quoteStrictness,
+  });
   const fallbackRecord = {
     studio_name: payload.studioName || "名もなき工房",
     order_id: payload.orderId,
     order_title: payload.orderTitle,
-    total_score: Math.round(
-      payload.quoteScore * 0.2 +
-        payload.vectorScore * 0.15 +
-        payload.plateScore * 0.25 +
-        payload.printScore * 0.25 +
-        payload.cleanupScore * 0.15
-    ),
-    stars: 4,
+    total_score: totalScore,
+    stars,
     profit: payload.profit,
     quote_score: payload.quoteScore,
     vector_score: payload.vectorScore,
@@ -121,16 +125,6 @@ export async function submitScore(payload) {
     print_score: payload.printScore,
     cleanup_score: payload.cleanupScore,
   };
-  fallbackRecord.stars =
-    fallbackRecord.total_score >= 90
-      ? 5
-      : fallbackRecord.total_score >= 78
-        ? 4
-        : fallbackRecord.total_score >= 64
-          ? 3
-          : fallbackRecord.total_score >= 48
-            ? 2
-            : 1;
 
   try {
     const res = await fetch("/api/scores", {
