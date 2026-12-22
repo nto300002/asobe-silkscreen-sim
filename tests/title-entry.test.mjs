@@ -179,10 +179,25 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
     stopSprayGlueSfx: () => {},
   };
 
+  const iconsCode = fs.readFileSync(path.join(ROOT, "public/js/components/icons.js"), "utf8");
+  const craftGuideCode = fs.readFileSync(path.join(ROOT, "public/js/components/craftGuideModal.js"), "utf8");
+  const dtfDialsCode = fs.readFileSync(path.join(ROOT, "public/js/components/dtfTempTimerDials.js"), "utf8");
+  const dtfRulesCode = fs.readFileSync(path.join(ROOT, "public/js/dtfRules.js"), "utf8");
+  const dtfControllerCode = fs.readFileSync(path.join(ROOT, "public/js/stages/dtfController.js"), "utf8");
   const devToolsCode = fs.readFileSync(path.join(ROOT, "public/js/devTools.js"), "utf8");
   const collectionModalCode = fs.readFileSync(path.join(ROOT, "public/js/collectionModal.js"), "utf8");
   vm.runInNewContext(
     '"use strict";\n' +
+      stripModuleLines(iconsCode) +
+      "\n" +
+      stripModuleLines(craftGuideCode) +
+      "\n" +
+      stripModuleLines(dtfRulesCode) +
+      "\n" +
+      stripModuleLines(dtfDialsCode) +
+      "\n" +
+      stripModuleLines(dtfControllerCode) +
+      "\n" +
       stripModuleLines(devToolsCode) +
       "\n" +
       stripModuleLines(collectionModalCode) +
@@ -252,6 +267,8 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
   const rotaryPressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/rotaryPress.js"), "utf8"));
   const conveyorDryerCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/conveyorDryer.js"), "utf8"));
   const packingCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/packing.js"), "utf8"));
+  const dtfLineCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/stations/dtfLine.js"), "utf8"));
+  const touchHandCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/touchHand.js"), "utf8"));
   const garmentDressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garmentDress.js"), "utf8"));
   const tshirtMeshCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garments/tshirtMesh.js"), "utf8"));
   const noop = () => {};
@@ -362,6 +379,8 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
           rotaryPressCode,
           conveyorDryerCode,
           packingCode,
+          dtfLineCode,
+          touchHandCode,
           sceneCode,
         ].join("\n") +
         '\nnew StudioScene({ style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 800 }) });',
@@ -379,7 +398,7 @@ test("Every getElementById() in app.js exists in public/index.html", () => {
   assert.deepEqual(missing, [], `Missing DOM IDs in public/index.html: ${missing.join(", ")}`);
 });
 
-test("Booting on localhost renders all 10 order cards with per-card artisan trigger and shows #dev-entry-box", () => {
+test("Booting on localhost renders all 10 clean order cards with mode switcher bar and shows #dev-entry-box", () => {
   const { elMap, ORDERS } = runAppBoot("localhost");
   assert.equal(ORDERS.length, 10, "ORDERS must contain 10 orders");
   assert.deepEqual(
@@ -390,8 +409,12 @@ test("Booting on localhost renders all 10 order cards with per-card artisan trig
   const cards = elMap.get("order-grid").children;
   assert.equal(cards.length, 10, "10 order cards must be rendered into #order-grid");
   assert.ok(
-    cards.every((c) => c.innerHTML.includes("order-artisan-btn")),
-    "Each order card must include an inline Artisan Mode icon button"
+    elMap.has("btn-mode-normal") && elMap.has("btn-mode-artisan") && elMap.has("btn-start-tutorial"),
+    "Title mode bar must expose normal/artisan switcher and tutorial button"
+  );
+  assert.ok(
+    cards.every((c) => !c.innerHTML.includes("order-artisan-btn") && !c.innerHTML.includes("order-meta")),
+    "Order cards must omit per-card artisan buttons and client names"
   );
   assert.equal(
     elMap.get("dev-entry-box").classList.contains("hidden"),
@@ -405,8 +428,8 @@ test("Title screen still renders all 10 orders and #dev-entry-box even if WebGL 
   const cards = elMap.get("order-grid").children;
   assert.equal(cards.length, 10, "10 order cards must still render if WebGL fails");
   assert.ok(
-    cards.every((c) => c.innerHTML.includes("order-artisan-btn")),
-    "Each order card must still include an Artisan Mode icon button if WebGL fails"
+    elMap.has("btn-mode-artisan") && elMap.has("btn-start-tutorial"),
+    "Title mode switcher must still exist if WebGL fails"
   );
   assert.equal(
     elMap.get("dev-entry-box").classList.contains("hidden"),

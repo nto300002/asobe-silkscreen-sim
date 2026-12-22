@@ -588,15 +588,16 @@ export function evaluateQuote(order, plateFee, unitPrice, dialogueBonus = 16) {
   const totalQuote = plateFee + unitPrice * order.quantity;
   const profit = totalQuote - order.materialCost;
   const profile = computeQuoteAssessmentProfile(order, totalQuote);
+  const budget = Number(order?.budget ?? order?.maxBudget ?? order?.idealQuote ?? 30000);
 
-  if (totalQuote > order.budget * 1.45) {
+  if (totalQuote > budget * 1.45) {
     return {
       accepted: false,
       totalQuote,
       profit: 0,
       quoteScore: 30,
       ...profile,
-      message: `「さすがに ¥${totalQuote.toLocaleString()} はご予算（¥${order.budget.toLocaleString()}前後）を大きく超えており難しいです…もう少し調整いただけますか？」`,
+      message: `「さすがに ¥${totalQuote.toLocaleString()} はご予算（¥${budget.toLocaleString()}前後）を大きく超えており難しいです…もう少し調整いただけますか？」`,
     };
   }
 

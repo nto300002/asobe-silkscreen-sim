@@ -90,6 +90,32 @@ export function createHeatPressStation(THREE, { garmentTexture, makeRectCanvas }
   heatPressPaper.visible = false;
   group.add(heatPressPaper);
 
+  // Glowing Circular Grab Handle on the front edge (+Z) of the PET film for pull-forward cold peel
+  const peelHandleGroup = new THREE.Group();
+  const peelRingMat = new THREE.MeshBasicMaterial({
+    color: 0x4ade80,
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+  });
+  const peelOuterRing = new THREE.Mesh(new THREE.RingGeometry(0.058, 0.088, 28), peelRingMat);
+  peelOuterRing.rotation.x = -Math.PI / 2;
+  const peelCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xbbf7d0,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+  });
+  const peelCoreDot = new THREE.Mesh(new THREE.CircleGeometry(0.036, 22), peelCoreMat);
+  peelCoreDot.rotation.x = -Math.PI / 2;
+  peelCoreDot.position.y = 0.002;
+  peelHandleGroup.add(peelOuterRing, peelCoreDot);
+  // Placed at the camera-facing front-left corner (-X, +Z) of the PET film
+  peelHandleGroup.position.set(-0.34, 1.21, 0.42);
+  peelHandleGroup.visible = false;
+  peelHandleGroup.userData = { ringMat: peelRingMat, coreMat: peelCoreMat };
+  group.add(peelHandleGroup);
+
   // 3) Rear Hinge Column + Blue-Backlit Digital Console (165°C / 12s)
   const rearTower = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.24), matteBlack);
   rearTower.position.set(0, 1.2, -0.44);
@@ -236,6 +262,7 @@ export function createHeatPressStation(THREE, { garmentTexture, makeRectCanvas }
     heatPressGroup: group,
     heatPressGarment,
     heatPressPaper,
+    heatPressPeelHandle: peelHandleGroup,
     heatPressPivot,
     heatPressCarryGroup,
     heatPressLeverGlow: leverGlowRing,

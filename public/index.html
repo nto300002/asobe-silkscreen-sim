@@ -40,21 +40,22 @@
 
       <div class="topbar-actions">
         <div class="wage-hud hidden" id="wage-hud" aria-live="polite">
-          <span class="wage-tag" id="wage-status-tag">⏱ 計測中</span>
+          <span class="wage-tag" id="wage-status-tag"><span class="ui-icon-slot" data-icon="clock" data-icon-size="13"></span> 計測中</span>
           <span id="wage-hours">0.00時間</span>
           <strong id="wage-rate">¥0/時</strong>
         </div>
         <div class="artisan-timer-hud hidden" id="artisan-timer-hud" aria-live="polite">
-          <span class="artisan-tag">🔥 職人モード</span>
+          <span class="artisan-tag"><span class="ui-icon-slot" data-icon="flame" data-icon-size="13"></span> 職人モード</span>
           <span style="font-size:11px;color:#fecaca;">残り</span>
           <strong id="artisan-timer-val">30.0秒</strong>
         </div>
+        <button class="craft-info-btn" id="btn-topbar-craft-info" type="button" title="印刷方法・操作のコツ・用語集を開く"><span class="ui-icon-slot" data-icon="helpCircle" data-icon-size="14"></span> HELP</button>
       </div>
     </header>
 
     <!-- Floating Restore Topbar Button (shown in Artisan Mode when topbar is hidden) -->
     <button class="floating-restore-menu-btn hidden" id="btn-artisan-show-menu" type="button" title="上部メニューを再表示 (H)">
-      ☰ メニューを表示 (H)
+      <span class="ui-icon-slot" data-icon="menu" data-icon-size="14"></span> メニューを表示 (H)
     </button>
 
     <!-- Center Floating Interactive Hint -->
@@ -159,7 +160,7 @@
     <!-- Main Craft Control Panel with top-right Tutorial + Hide Guide buttons -->
     <aside class="panel hidden" id="stage-panel" aria-live="polite">
       <div class="panel-top-actions">
-        <button class="btn btn-uv panel-action-btn" id="btn-run-tutorial" type="button" title="この工程の操作方法を実画面で確認">🎓 チュートリアル</button>
+        <button class="btn btn-uv panel-action-btn" id="btn-run-tutorial" type="button" title="操作チュートリアルを開く/閉じる (T)">🎓 チュートリアル (T)</button>
         <button class="btn btn-ghost panel-action-btn" id="btn-hide-guide" type="button" title="ガイドを隠す (H)">ガイドを隠す (H)</button>
       </div>
       <!-- Screen Face Indicator Badge (part of the Guide Panel!) -->
@@ -173,15 +174,23 @@
       <div class="panel-body" id="stage-panel-body"></div>
     </aside>
 
-    <!-- Live On-Screen Interactive Tutorial Overlay -->
+    <!-- Live On-Screen Interactive Tutorial Overlay (Topmost Layer) -->
     <div class="tut-overlay hidden" id="tutorial-overlay" aria-live="polite">
       <div class="tut-gesture-stage" id="tut-gesture-stage"></div>
+      <div class="tut-pointer hidden" id="tut-pointer">
+        <div class="tut-pointer-pill" id="tut-pointer-label">ここをクリック</div>
+        <div class="tut-pointer-arrow" aria-hidden="true">▼</div>
+        <div class="tut-pointer-ring" aria-hidden="true"></div>
+      </div>
       <div class="tut-card">
-        <div class="tut-badge" id="tut-badge">🎓 操作チュートリアル</div>
+        <div class="tut-card-head">
+          <div class="tut-badge" id="tut-badge">🎓 操作ガイド (T で開閉)</div>
+          <button class="tut-close-btn" id="btn-tut-close" type="button" aria-label="チュートリアルを閉じる" title="閉じる (T / Esc)">✕</button>
+        </div>
         <h3 id="tut-title">操作方法</h3>
         <p id="tut-desc"></p>
         <div class="tut-actions">
-          <button class="btn btn-primary" id="btn-tut-finish" type="button">OK！リセットして実践する</button>
+          <button class="btn btn-primary btn-sm" id="btn-tut-finish" type="button">OK (T)</button>
         </div>
       </div>
     </div>
@@ -300,7 +309,15 @@
           <div class="ps-canvas-area">
             <div class="ps-artboard-wrap" id="ps-artboard-wrap">
               <canvas id="ps-canvas" width="512" height="512"></canvas>
-              <div class="ps-click-badge" id="ps-click-badge">デザインをクリックして2値ベクター化！</div>
+              <div class="ps-vector-callout hidden" id="ps-vector-callout" role="note">
+                <div class="ps-callout-head">
+                  <span>💡 操作ガイド</span>
+                  <button class="ps-callout-close" id="ps-callout-close" type="button" aria-label="吹き出しを閉じる" title="閉じる">✕</button>
+                </div>
+                <p>ぼやけた部分を<span class="ps-em-res">クリックすると解像度が上がります！</span><br><span class="ps-em-free">青い丸以外の部分をクリックしてもOK</span>です（青い丸は未処理箇所の目安・長押し不可）</p>
+                <span class="ps-callout-sub">※ 画面または ✕ をクリックすると閉じます</span>
+              </div>
+              <div class="ps-click-badge" id="ps-click-badge">ぼやけた部分を<span class="ps-em-res">クリックすると解像度UP！</span> <span class="ps-em-free">青い丸以外をクリックしてもOK</span></div>
             </div>
           </div>
 
@@ -308,7 +325,7 @@
           <div class="ps-inspector" id="ps-inspector">
             <div class="ps-sec">
               <div class="ps-sec-title">ベクター鮮明化</div>
-              <p class="ps-help">ぼやけたデザインの輪郭（青い丸）を1回ずつクリックして、くっきり鮮明なベクター線に変換しよう！（長押し不可）</p>
+              <p class="ps-help">ぼやけた部分を<span class="ps-em-res">クリックすると解像度が上がり</span>、鮮明なベクター線になります。<span class="ps-em-free">青い丸以外の部分をクリックしてもOK</span>！（青い丸は目安・長押し不可）</p>
               <div class="meter-label"><span>輪郭の鮮明化</span><strong id="ps-val-vq">0%</strong></div>
               <div class="meter-track"><div class="meter-fill" id="ps-bar-vq"></div></div>
             </div>
@@ -372,57 +389,102 @@
     <!-- Title / Order Select Overlay -->
     <section class="overlay" id="title-overlay">
       <div class="hero-card">
-        <div class="hero-tag">CRAFT SIMULATION • THREE.JS + CLOUDFLARE WORKERS</div>
-        <h1>SILKSCREEN STUDIO 3D</h1>
-        <p class="hero-desc">
-          ベクター版下づくりから、感光乳剤の塗布・UV露光・水洗い現像、スキージでの手刷り印刷、
-          そして作業後のインク回収と版洗いまで。シルクスクリーン職人の一連のクラフト工程を3D工房で体験しよう。
-        </p>
-
-        <div class="studio-name-row">
-          <label for="studio-name-input">あなたの工房名</label>
-          <input id="studio-name-input" type="text" maxlength="24" placeholder="例: アソベ印刷工房" value="アソベ印刷工房" />
-          <button class="btn btn-uv" id="btn-leaderboard" type="button" style="white-space:nowrap;">🏆 ランキング</button>
-          <button class="btn btn-ghost" id="btn-auth-account" type="button" style="white-space:nowrap;">🔐 ログイン</button>
+        <header class="hero-header">
+          <div class="hero-studio-inline" id="hero-studio-inline">
+            <button class="hero-studio-btn" id="btn-header-studio-name" type="button" title="クリックして工房名を編集">
+              <span class="hero-studio-label">工房名</span>
+              <span class="hero-studio-name-text" id="header-studio-name-text">アソベ印刷工房</span>
+              <span class="hero-studio-edit-icon ui-icon-slot" data-icon="edit" data-icon-size="13" aria-hidden="true"></span>
+            </button>
+            <input
+              class="hero-studio-input hidden"
+              id="header-studio-name-input"
+              type="text"
+              maxlength="24"
+              placeholder="工房名を入力..."
+              aria-label="工房名を編集"
+            />
+          </div>
+          <div class="hero-header-actions">
+            <button class="btn hero-header-btn hero-profile-btn" id="btn-open-profile" type="button"><span class="ui-icon-slot" data-icon="user" data-icon-size="15"></span> プロフィール</button>
+            <button class="btn hero-header-btn hero-auth-btn" id="btn-auth-account" type="button"><span class="ui-icon-slot" data-icon="logIn" data-icon-size="15"></span> ログイン</button>
+          </div>
+        </header>
+        <div class="hero-title-group">
+          <h1>SILKSCREEN STUDIO 3D</h1>
         </div>
 
-        <!-- Studio Reputation Gauge (Title Screen) -->
-        <div class="title-rep-bar" id="title-reputation-bar" aria-live="polite">
-          <div class="title-rep-head">
-            <span>⭐ 工房の評判ゲージ：<strong id="title-rep-rank">街の印刷工房</strong></span>
-            <strong id="title-rep-val" style="color:#fde047;">50 / 100</strong>
-          </div>
-          <div class="rep-track"><div class="rep-fill" id="title-rep-fill" style="width:50%;"></div></div>
-          <div class="title-rep-sub">納品時の査定スコアが顧客の期待ラインを上回ると評判UP、下回ると評判DOWN！</div>
+        <!-- Print Method Switcher (Silkscreen vs DTF) -->
+        <div class="print-method-bar" id="print-method-bar" role="tablist" aria-label="印刷工法を切り替え">
+          <button class="print-method-btn active" data-method="silkscreen" type="button" role="tab" aria-selected="true">
+            <span class="pm-title"><span class="ui-icon-slot" data-icon="layers" data-icon-size="16"></span> シルクスクリーン</span>
+            <span class="pm-sub">製版・スキージ・乾燥（10案件）</span>
+          </button>
+          <button class="print-method-btn" data-method="dtf" type="button" role="tab" aria-selected="false">
+            <span class="pm-title"><span class="ui-icon-slot" data-icon="printer" data-icon-size="16"></span> DTFプリント <span class="pm-new-pill">NEW</span></span>
+            <span class="pm-sub">製版不要・フルカラー印刷＆熱圧着（4案件）</span>
+          </button>
         </div>
 
         <!-- 🔒 PROTECTED BY SPEC-DSL (specs/title-entry.spec.json) & npm test: DO NOT DELETE #order-grid or #dev-entry-box -->
         <div class="order-section-head">
-          <h2 class="section-heading" style="margin:0;">案件を選ぶ（ボディ別）</h2>
+          <div class="order-section-title-row">
+            <h2 class="section-heading" id="order-section-heading" style="margin:0;">案件を選ぶ（ボディ別）</h2>
+            <button class="craft-info-btn craft-info-title-btn" id="btn-title-craft-info" type="button" title="選択中モードの印刷方法・操作のコツ・用語集を開く"><span class="ui-icon-slot" data-icon="helpCircle" data-icon-size="14"></span> HELP</button>
+          </div>
           <div class="order-filter-bar" id="order-filter-bar" role="tablist" aria-label="ボディ絞り込み">
             <button class="order-filter-chip active" data-filter="all" type="button">すべて (10)</button>
-            <button class="order-filter-chip" data-filter="tshirt" type="button">👕 Tシャツ</button>
-            <button class="order-filter-chip" data-filter="tote" type="button">👜 トート</button>
-            <button class="order-filter-chip" data-filter="apron" type="button">🎽 エプロン</button>
+            <button class="order-filter-chip" data-filter="tshirt" type="button"><span class="ui-icon-slot" data-icon="shirt" data-icon-size="14"></span> Tシャツ</button>
+            <button class="order-filter-chip" data-filter="tote" type="button"><span class="ui-icon-slot" data-icon="shoppingBag" data-icon-size="14"></span> トート</button>
+            <button class="order-filter-chip" data-filter="apron" type="button"><span class="ui-icon-slot" data-icon="apron" data-icon-size="14"></span> エプロン</button>
+          </div>
+          <div class="play-mode-bar" id="play-mode-bar" aria-label="開始モード選択">
+            <div class="order-artisan-wrap" id="tutorial-mode-wrap">
+              <button class="order-tutorial-btn" id="btn-start-tutorial" type="button"><span class="ui-icon-slot" data-icon="bookOpen" data-icon-size="14"></span> チュートリアル</button>
+              <div class="artisan-tooltip artisan-tooltip-left" role="tooltip">
+                <strong><span class="ui-icon-slot" data-icon="bookOpen" data-icon-size="13"></span> チュートリアルモード（はじめての方へ）</strong>
+                各工程ごとに実際の画面上で操作補助ガイドを表示しながら、全工程を順番に体験できます。
+              </div>
+            </div>
+            <div class="play-mode-switch" id="play-mode-switch" role="group" aria-label="通常モードと職人モードの切替">
+              <button class="play-mode-btn active" id="btn-mode-normal" data-mode="normal" type="button" aria-pressed="true">
+                <span class="ui-icon-slot" data-icon="palette" data-icon-size="14"></span> 通常モード
+              </button>
+              <div class="order-artisan-wrap">
+                <button class="play-mode-btn play-mode-artisan" id="btn-mode-artisan" data-mode="artisan" type="button" aria-pressed="false">
+                  <span class="ui-icon-slot" data-icon="flame" data-icon-size="14"></span> 職人モード
+                </button>
+                <div class="artisan-tooltip" role="tooltip">
+                  <strong><span class="ui-icon-slot" data-icon="flame" data-icon-size="13"></span> 職人モード（上級者向け）</strong>
+                  ガイド・進捗％・進捗バーを非表示にし、制限時間内に見た目と勘だけで仕上げます。切替後に下の案件をクリックで開始！
+                </div>
+              </div>
+            </div>
+            <div class="play-mode-custom-actions">
+              <div class="order-artisan-wrap">
+                <button class="play-mode-action-btn is-gallery" id="btn-open-collection" type="button"><span class="ui-icon-slot" data-icon="image" data-icon-size="14"></span> ギャラリーを見る</button>
+                <div class="artisan-tooltip" role="tooltip">
+                  <strong><span class="ui-icon-slot" data-icon="image" data-icon-size="13"></span> ギャラリーを見る</strong>
+                  これまでに制作・納品したプリント作品（生地・インク・スコア）を一覧で鑑賞できます。
+                </div>
+              </div>
+              <div class="order-artisan-wrap">
+                <button class="play-mode-action-btn is-import" id="btn-open-import" type="button"><span class="ui-icon-slot" data-icon="upload" data-icon-size="14"></span> オリジナルデザイン制作</button>
+                <div class="artisan-tooltip" role="tooltip">
+                  <strong><span class="ui-icon-slot" data-icon="upload" data-icon-size="13"></span> オリジナルデザイン制作</strong>
+                  お手持ちの画像データをインポートし、好きなボディ（Tシャツ・トート・エプロン）で製版＆印刷できます。
+                </div>
+              </div>
+            </div>
           </div>
         </div>
         <div class="order-grid" id="order-grid"></div>
-
-        <!-- Custom Mode Hub Entry (Gallery + Original Design Import) -->
-        <div class="custom-mode-card" id="custom-mode-card" style="margin-top:16px;">
-          <div class="tutorial-mode-info">
-            <span class="extra-pill pill-amber">CUSTOM • ギャラリー＆オリジナル制作</span>
-            <strong>🎨 カスタムモード</strong>
-            <span class="tutorial-mode-desc">作成した作品のギャラリー鑑賞や、お手持ちの画像データをインポートして好きなボディでオリジナル制作ができます。</span>
-          </div>
-          <button class="btn btn-primary" id="btn-open-custom-mode" type="button">🎨 カスタムモードを開く</button>
-        </div>
 
         <!-- Local-only Dev Test Entry (never shown in production; shown on localhost/127.0.0.1 by initLocalDevTools) -->
         <div class="dev-entry-box hidden" id="dev-entry-box">
           <div class="dev-entry-info">
             <span class="dev-pill">LOCAL DEV ONLY • 本番非表示</span>
-            <strong>🧪 テストページ（全工程フリージャンプ）</strong>
+            <strong><span class="ui-icon-slot" data-icon="flask" data-icon-size="14"></span> テストページ（全工程フリージャンプ）</strong>
             <span class="dev-entry-desc">前の工程を完了していなくても、全15工程（サブ工程含む）をいつでも切り替え・テストできます。</span>
           </div>
           <button class="btn btn-uv" id="btn-open-dev-test" type="button">テストページを開く</button>
@@ -448,44 +510,16 @@
       </div>
     </div>
 
-    <!-- Custom Mode Hub Modal (Gallery + Original Design Import) -->
-    <div class="modal hidden" id="custom-mode-modal" role="dialog" aria-modal="true" aria-labelledby="custom-hub-title">
-      <div class="modal-card" style="width:min(700px,95vw);">
-        <div class="modal-head">
-          <h2 id="custom-hub-title" style="margin:0;">🎨 カスタムモード</h2>
-          <button class="btn btn-ghost btn-sm" id="btn-close-custom-mode" type="button">閉じる</button>
-        </div>
-        <div class="studio-extra-grid" style="margin:4px 0 0;">
-          <div class="extra-mode-card">
-            <div class="tutorial-mode-info">
-              <span class="extra-pill pill-cyan">GALLERY • 作品アーカイブ</span>
-              <strong>🖼 ギャラリーを見る</strong>
-              <span class="tutorial-mode-desc">これまでに制作・納品したプリント作品（生地・インク・スコア）を一覧で鑑賞できます。</span>
-            </div>
-            <button class="btn btn-uv" id="btn-open-collection" type="button">🖼 ギャラリーを見る</button>
-          </div>
-          <div class="extra-mode-card">
-            <div class="tutorial-mode-info">
-              <span class="extra-pill pill-amber">CUSTOM • 画像インポート</span>
-              <strong>📤 オリジナルデザイン制作</strong>
-              <span class="tutorial-mode-desc">お手持ちの画像データをインポートし、好きなボディ（Tシャツ・トート・エプロン）で製版＆印刷できます。</span>
-            </div>
-            <button class="btn btn-primary" id="btn-open-import" type="button">📤 オリジナルデザイン制作</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- Collection Gallery Modal -->
     <div class="modal hidden" id="collection-modal" role="dialog" aria-modal="true" aria-labelledby="col-title">
       <div class="modal-card" style="width:min(920px,95vw);max-height:88vh;">
         <div class="modal-head">
           <div>
-            <h2 id="col-title" style="margin:0;">🖼 マイ作品コレクション</h2>
+            <h2 id="col-title" style="margin:0;"><span class="ui-icon-slot" data-icon="image" data-icon-size="18"></span> マイ作品コレクション</h2>
             <span id="col-count-sub" style="font-size:12px;color:#94a3b8;">保存済み 0作品</span>
           </div>
           <div style="display:flex;gap:8px;">
-            <button class="btn btn-primary btn-sm" id="btn-col-to-import" type="button">📤 新しくインポート制作</button>
+            <button class="btn btn-primary btn-sm" id="btn-col-to-import" type="button"><span class="ui-icon-slot" data-icon="upload" data-icon-size="14"></span> 新しくインポート制作</button>
             <button class="btn btn-ghost btn-sm" id="btn-close-col" type="button">閉じる</button>
           </div>
         </div>
@@ -512,14 +546,14 @@
     <div class="modal hidden" id="import-modal" role="dialog" aria-modal="true" aria-labelledby="imp-title">
       <div class="modal-card" style="width:min(820px,95vw);max-height:90vh;">
         <div class="modal-head">
-          <h2 id="imp-title" style="margin:0;">📤 オリジナルデザイン インポート制作</h2>
+          <h2 id="imp-title" style="margin:0;"><span class="ui-icon-slot" data-icon="upload" data-icon-size="18"></span> オリジナルデザイン インポート制作</h2>
           <button class="btn btn-ghost btn-sm" id="btn-close-imp" type="button">閉じる</button>
         </div>
 
         <div class="imp-layout">
           <div class="imp-preview-col">
             <label class="imp-upload-drop" for="imp-file-input">
-              <span>📁 クリックして画像ファイルを選択（PNG / JPG / SVG / WebP）</span>
+              <span><span class="ui-icon-slot" data-icon="folder" data-icon-size="15"></span> クリックして画像ファイルを選択（PNG / JPG / SVG / WebP）</span>
               <input id="imp-file-input" type="file" accept="image/*" style="display:none;" />
             </label>
             <div class="imp-canvas-frame">
@@ -544,13 +578,13 @@
               <label>ボディの種類を選ぶ</label>
               <div class="imp-body-grid" id="imp-body-grid">
                 <button class="choice-btn selected" type="button" data-body="tshirt">
-                  <strong>👕 標準Tシャツ（5.6oz）</strong><br /><span style="font-size:11px;color:#94a3b8;">ハンガー掛け仕上げ</span>
+                  <strong><span class="ui-icon-slot" data-icon="shirt" data-icon-size="14"></span> 標準Tシャツ（5.6oz）</strong><br /><span style="font-size:11px;color:#94a3b8;">ハンガー掛け仕上げ</span>
                 </button>
                 <button class="choice-btn" type="button" data-body="tote">
-                  <strong>👜 厚手キャンバストート（12oz）</strong><br /><span style="font-size:11px;color:#94a3b8;">OPP袋＆段ボール梱包</span>
+                  <strong><span class="ui-icon-slot" data-icon="shoppingBag" data-icon-size="14"></span> 厚手キャンバストート（12oz）</strong><br /><span style="font-size:11px;color:#94a3b8;">OPP袋＆段ボール梱包</span>
                 </button>
                 <button class="choice-btn" type="button" data-body="apron">
-                  <strong>🎽 薄手コットンエプロン</strong><br /><span style="font-size:11px;color:#94a3b8;">OPP袋＆段ボール梱包</span>
+                  <strong><span class="ui-icon-slot" data-icon="apron" data-icon-size="14"></span> 薄手コットンエプロン</strong><br /><span style="font-size:11px;color:#94a3b8;">OPP袋＆段ボール梱包</span>
                 </button>
               </div>
             </div>
@@ -581,16 +615,46 @@
       </div>
     </div>
 
+    <!-- Profile Modal (Studio Name, Reputation Gauge, Leaderboard) -->
+    <div class="modal hidden" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+      <div class="modal-card" style="width:min(540px,94vw);">
+        <div class="modal-head">
+          <h2 id="profile-modal-title" style="margin:0;"><span class="ui-icon-slot" data-icon="user" data-icon-size="18"></span> 工房プロフィール</h2>
+          <button class="btn btn-ghost btn-sm" id="btn-close-profile" type="button">閉じる</button>
+        </div>
+        <div class="profile-modal-body">
+          <div class="studio-name-row profile-name-row">
+            <label for="studio-name-input">あなたの工房名</label>
+            <input id="studio-name-input" type="text" maxlength="24" placeholder="例: アソベ印刷工房" value="アソベ印刷工房" />
+          </div>
+
+          <!-- Studio Reputation Gauge -->
+          <div class="title-rep-bar" id="title-reputation-bar" aria-live="polite">
+            <div class="title-rep-head">
+              <span><span class="ui-icon-slot" data-icon="star" data-icon-size="14" style="color:#fde047;"></span> 工房の評判ゲージ：<strong id="title-rep-rank">街の印刷工房</strong></span>
+              <strong id="title-rep-val" style="color:#fde047;">50 / 100</strong>
+            </div>
+            <div class="rep-track"><div class="rep-fill" id="title-rep-fill" style="width:50%;"></div></div>
+            <div class="title-rep-sub">納品時の査定スコアが顧客の期待ラインを上回ると評判UP、下回ると評判DOWN！</div>
+          </div>
+
+          <div class="profile-actions">
+            <button class="btn btn-uv btn-full" id="btn-leaderboard" type="button"><span class="ui-icon-slot" data-icon="trophy" data-icon-size="15"></span> ランキングを見る</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Leaderboard Modal -->
     <div class="modal hidden" id="leaderboard-modal" role="dialog" aria-modal="true" aria-labelledby="lb-title">
       <div class="modal-card">
         <div class="modal-head">
-          <h2 id="lb-title">工房スコアランキング</h2>
+          <h2 id="lb-title"><span class="ui-icon-slot" data-icon="trophy" data-icon-size="18"></span> 工房スコアランキング</h2>
           <button class="btn btn-ghost" id="btn-close-lb" type="button">閉じる</button>
         </div>
         <div class="lb-tabs" role="tablist" aria-label="ランキング表示切替">
-          <button class="lb-tab active" id="lb-tab-global" type="button">🌐 全体ランキング</button>
-          <button class="lb-tab" id="lb-tab-mine" type="button">👤 マイ記録</button>
+          <button class="lb-tab active" id="lb-tab-global" type="button"><span class="ui-icon-slot" data-icon="globe" data-icon-size="14"></span> 全体ランキング</button>
+          <button class="lb-tab" id="lb-tab-mine" type="button"><span class="ui-icon-slot" data-icon="user" data-icon-size="14"></span> マイ記録</button>
         </div>
         <div class="lb-source" id="lb-source">読み込み中...</div>
         <div class="lb-list" id="lb-list"></div>
@@ -601,7 +665,7 @@
     <div class="modal hidden" id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
       <div class="modal-card" style="width:min(460px,94vw);">
         <div class="modal-head">
-          <h2 id="auth-modal-title" style="margin:0;">🔐 アカウント設定</h2>
+          <h2 id="auth-modal-title" style="margin:0;"><span class="ui-icon-slot" data-icon="lock" data-icon-size="18"></span> アカウント設定</h2>
           <button class="btn btn-ghost btn-sm" id="btn-close-auth" type="button">閉じる</button>
         </div>
         <div class="auth-status-box" id="auth-modal-status">認証状態を確認中...</div>
@@ -613,11 +677,11 @@
         </div>
         <div class="auth-section hidden" id="auth-mock-box">
           <div class="auth-mock-pill">LOCAL DEV MOCK AUTH（本番非表示）</div>
-          <button class="btn btn-primary btn-full" id="btn-auth-mock-a" type="button">👤 テストA（アソベ印刷工房）でログイン</button>
-          <button class="btn btn-uv btn-full" id="btn-auth-mock-b" type="button">👤 テストB（シモキタ版画室）でログイン</button>
+          <button class="btn btn-primary btn-full" id="btn-auth-mock-a" type="button"><span class="ui-icon-slot" data-icon="user" data-icon-size="15"></span> テストA（アソベ印刷工房）でログイン</button>
+          <button class="btn btn-uv btn-full" id="btn-auth-mock-b" type="button"><span class="ui-icon-slot" data-icon="user" data-icon-size="15"></span> テストB（シモキタ版画室）でログイン</button>
         </div>
         <div class="auth-section hidden" id="auth-signed-in-box">
-          <button class="btn btn-uv btn-full" id="btn-auth-my-scores" type="button">👤 マイ記録を見る</button>
+          <button class="btn btn-uv btn-full" id="btn-auth-my-scores" type="button"><span class="ui-icon-slot" data-icon="user" data-icon-size="15"></span> マイ記録を見る</button>
           <button class="btn btn-ghost btn-full" id="btn-auth-logout" type="button">ログアウト</button>
         </div>
       </div>

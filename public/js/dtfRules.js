@@ -157,6 +157,50 @@ export const DTF_DEV_ORDERS = [
         "濃紺のポリエステルドライTにフルカラーエンブレムと背番号を8枚入れたいです。高温だと生地の色が白に滲む（昇華ブリード）と聞いたので低温プレスで綺麗にお願いします！",
     },
   },
+  {
+    id: "order-dtf-mandala",
+    printMethod: "dtf",
+    isFullColor: true,
+    isSymmetric: true,
+    title: "ボヘミアン・シンメトリー幾何学トート",
+    clientName: "雑貨店・月光堂",
+    clientAvatar: "🪷",
+    designId: "dtf_mandala",
+    garmentType: "tote",
+    garmentLabel: "キャンバストート（12oz・生成り）",
+    garmentColor: "#f3ece0",
+    packingMethod: "pack",
+    packingLabel: "OPP袋詰め → 納品用段ボール梱包",
+    thickness: "thick",
+    thicknessLabel: "厚手（12ozキャンバス）",
+    inkType: "dtf",
+    inkTypeLabel: "DTF（左右対称デザイン）",
+    inkColor: "#14b8a6",
+    inkName: "フルカラー幾何学＋白下地70%",
+    quantity: 10,
+    idealQuote: 31000,
+    maxBudget: 36500,
+    materialCost: 9200,
+    gangSheetParts: [
+      { id: "m1", label: "曼荼羅1", w: 22, h: 22, color: "#14b8a6" },
+      { id: "m2", label: "曼荼羅2", w: 22, h: 22, color: "#0ea5e9" },
+      { id: "m3", label: "曼荼羅3", w: 22, h: 22, color: "#f59e0b" },
+      { id: "m4", label: "曼荼羅4", w: 22, h: 22, color: "#a855f7" },
+    ],
+    dtfSpec: {
+      recommendedWhite: 70,
+      requireChalk: true,
+      cureTemp: 130,
+      cureSec: 75,
+      pressTemp: 155,
+      pressSec: 15,
+      sublimationBleedTemp: null,
+      peelType: "cold",
+      secondPressRecommended: false,
+      clientBrief:
+        "生成りキャンバストートにカラフルな左右対称の幾何学モチーフを10枚プリントしたいです。文字は入っていないので反転しても見た目は同じはずですが、綺麗に仕上げてください！",
+    },
+  },
 ];
 
 export function isDtfOrder(order) {
@@ -233,7 +277,161 @@ export function evaluateYieldTier(yieldPct) {
 }
 
 /**
- * Evaluates STEP 2 Gang Sheet Nesting + RIP settings (AC-04, AC-05, AC-06).
+ * Pure 1ms horizontal symmetry detector using pixel-mirror comparison + 8x8 local block check.
+ * Works on any RGBA buffer (including user-imported custom images) to detect whether a design
+ * is horizontally symmetric while catching small asymmetric text/details via worst-block similarity.
+ */
+export function detectHorizontalSymmetryFromRgba(
+  rgba,
+  width,
+  height,
+  { globalThreshold = 0.94, blockThreshold = 0.84, maxShiftPx = 2, blockGrid = 8 } = {}
+) {
+  if (!rgba || width < 4 || height < 4) {
+    return { isSymmetric: false, globalSimilarity: 0, minBlockSimilarity: 0, bestShift: 0 };
+  }
+
+  let bestGlobalSim = 0;
+  let bestMinBlockSim = 0;
+  let bestShift = 0;
+
+  const blockW = Math.max(1, Math.floor(width / blockGrid));
+  const blockH = Math.max(1, Math.floor(height / blockGrid));
+
+  for (let shift = -maxShiftPx; shift <= maxShiftPx; shift++) {
+    let totalDiff = 0;
+    let totalCount = 0;
+    const blockDiffs = new Float64Array(blockGrid * blockGrid);
+    const blockCounts = new Uint32Array(blockGrid * blockGrid);
+
+    for (let y = 0; y < height; y++) {
+      const by = Math.min(blockGrid - 1, Math.floor(y / blockH));
+      for (let x = 0; x < width; x++) {
+        const mx = width - 1 - x + shift;
+        if (mx < 0 || mx >= width) continue;
+        const i1 = (y * width + x) * 4;
+        const i2 = (y * width + mx) * 4;
+        const diff =
+          (Math.abs(rgba[i1] - rgba[i2]) +
+            Math.abs(rgba[i1 + 1] - rgba[i2 + 1]) +
+            Math.abs(rgba[i1 + 2] - rgba[i2 + 2]) +
+            Math.abs(rgba[i1 + 3] - rgba[i2 + 3])) /
+          (4 * 255);
+
+        totalDiff += diff;
+        totalCount += 1;
+
+        const bx = Math.min(blockGrid - 1, Math.floor(x / blockW));
+        const bIdx = by * blockGrid + bx;
+        blockDiffs[bIdx] += diff;
+        blockCounts[bIdx] += 1;
+      }
+    }
+
+    const globalSim = totalCount > 0 ? 1 - totalDiff / totalCount : 0;
+    let minBlockSim = 1;
+    for (let b = 0; b < blockDiffs.length; b++) {
+      if (blockCounts[b] > 0) {
+        const sim = 1 - blockDiffs[b] / blockCounts[b];
+        if (sim < minBlockSim) minBlockSim = sim;
+      }
+    }
+
+    if (globalSim > bestGlobalSim) {
+      bestGlobalSim = globalSim;
+      bestMinBlockSim = minBlockSim;
+      bestShift = shift;
+    }
+  }
+
+  return {
+    isSymmetric: bestGlobalSim >= globalThreshold && bestMinBlockSim >= blockThreshold,
+    globalSimilarity: Math.round(bestGlobalSim * 1000) / 1000,
+    minBlockSimilarity: Math.round(bestMinBlockSim * 1000) / 1000,
+    bestShift,
+  };
+}
+
+/**
+ * Browser Canvas wrapper for 1ms horizontal symmetry detection (downscales to 64x64).
+ */
+export function detectCanvasHorizontalSymmetry(sourceCanvas) {
+  if (typeof document === "undefined" || !sourceCanvas) {
+    return { isSymmetric: false, globalSimilarity: 0, minBlockSimilarity: 0, bestShift: 0 };
+  }
+  const sz = 64;
+  const tmp = document.createElement("canvas");
+  tmp.width = sz;
+  tmp.height = sz;
+  const tctx = tmp.getContext?.("2d");
+  if (!tctx || typeof tctx.getImageData !== "function") {
+    return { isSymmetric: false, globalSimilarity: 0, minBlockSimilarity: 0, bestShift: 0 };
+  }
+  tctx.clearRect(0, 0, sz, sz);
+  tctx.drawImage(sourceCanvas, 0, 0, sz, sz);
+  const { data } = tctx.getImageData(0, 0, sz, sz);
+  return detectHorizontalSymmetryFromRgba(data, sz, sz);
+}
+
+/**
+ * Evaluates STEP 2: Minimal-hint Print Data Inspection Quiz (Orientation + Symmetry + White Underbase).
+ * - initiallyFlipped = true (default): right preview starts reversed -> mirrorOn=true fixes it.
+ * - initiallyFlipped = false: right preview already matches original -> mirrorOn=false keeps it right.
+ * - isDesignSymmetric = true: orientation is always visually valid; checking "左右対称" awards clean pass.
+ */
+export function evaluateDtfRipSettings({
+  mirrorOn = false,
+  initiallyFlipped = true,
+  whiteUnderbase = 70,
+  chokeOn = true,
+  symmetricChecked = false,
+  isDesignSymmetric = false,
+  order,
+} = {}) {
+  let penalty = 0;
+  const issues = [];
+  const recWhite = order?.dtfSpec?.recommendedWhite ?? 70;
+  const symmetric = Boolean(isDesignSymmetric || order?.isSymmetric);
+  const isFlippedAfterAction = Boolean(initiallyFlipped) !== Boolean(mirrorOn);
+  const isOrientationCorrect = symmetric || !isFlippedAfterAction;
+
+  if (!symmetric) {
+    if (!isOrientationCorrect) {
+      penalty += 35;
+      issues.push("印刷データの向きが原本と反転しています（鏡文字・逆向き事故） (-35点)");
+    }
+    if (symmetricChecked) {
+      penalty += 10;
+      issues.push("非対称デザインに「左右対称」チェックが入っています (-10点)");
+    }
+  } else if (!symmetricChecked) {
+    penalty += 5;
+    issues.push("左右対称デザインの見落とし（対称チェック未記入） (-5点)");
+  }
+
+  if (Number(whiteUnderbase) < recWhite) {
+    penalty += 15;
+    issues.push(`白下地不足（推奨${recWhite}%に対し${whiteUnderbase}%）：生地色に負けて発色が沈みます (-15点)`);
+  }
+  if (!chokeOn) {
+    penalty += 10;
+    issues.push("白フチ防止OFF：デザインの縁から白インクがはみ出します (-10点)");
+  }
+
+  return {
+    valid: true,
+    isDesignSymmetric: symmetric,
+    isOrientationCorrect,
+    isFlippedAfterAction: symmetric ? false : isFlippedAfterAction,
+    penalty,
+    issues,
+    vectorScore: Math.max(0, Math.min(100, 100 - penalty)),
+    filmBonusProfit: 0,
+  };
+}
+
+/**
+ * Evaluates STEP 2 Gang Sheet Nesting + RIP settings (legacy/unit compatibility).
  */
 export function evaluateGangSheetLayout(
   parts,
@@ -533,6 +731,42 @@ export function drawDtfFullColorArtwork(ctx, designId, size = 512, opts = {}) {
     ctx.font = `900 ${Math.round(size * 0.075)}px sans-serif`;
     ctx.textAlign = "center";
     ctx.fillText("NEON PULSE", size * 0.5, size * 0.85);
+  } else if (designId === "dtf_mandala") {
+    // Strictly horizontally symmetric geometric mandala (no asymmetric text!)
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const rings = [
+      { r: size * 0.34, color: "#0f766e" },
+      { r: size * 0.27, color: "#14b8a6" },
+      { r: size * 0.2, color: "#f59e0b" },
+      { r: size * 0.12, color: "#f43f5e" },
+      { r: size * 0.06, color: "#fef08a" },
+    ];
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * Math.PI) / 4;
+      const px = cx + Math.cos(ang) * size * 0.23;
+      const py = cy + Math.sin(ang) * size * 0.23;
+      ctx.beginPath();
+      ctx.arc(px, py, size * 0.11, 0, Math.PI * 2);
+      ctx.fillStyle = i % 2 === 0 ? "#0ea5e9" : "#a855f7";
+      ctx.fill();
+    }
+    for (const ring of rings) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, ring.r, 0, Math.PI * 2);
+      ctx.fillStyle = ring.color;
+      ctx.fill();
+    }
+    // Symmetric diamond
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = Math.max(2, size * 0.015);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - size * 0.32);
+    ctx.lineTo(cx + size * 0.32, cy);
+    ctx.lineTo(cx, cy + size * 0.32);
+    ctx.lineTo(cx - size * 0.32, cy);
+    ctx.closePath();
+    ctx.stroke();
   } else {
     // Futsal team emblem (dtf_poly)
     ctx.fillStyle = "#facc15";

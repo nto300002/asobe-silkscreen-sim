@@ -13,6 +13,8 @@ import {
 import { buildRotaryPressStation } from "./scene/stations/rotaryPress.js";
 import { buildConveyorDryer, redrawConveyorSwitchPanel } from "./scene/stations/conveyorDryer.js";
 import { buildPackingStation, updateOppBagMesh } from "./scene/stations/packing.js";
+import { createDtfLineStation, redrawDtfHmiCanvas, drawDtfNozzleCheckCanvas } from "./scene/stations/dtfLine.js";
+import { createTouchCheckHand, createPeelPinchHand } from "./scene/props/touchHand.js";
 
 const TEX_SIZE = 512;
 
@@ -131,6 +133,7 @@ export class StudioScene {
     this._buildDryingRack();
     this._buildActiveScreen();
     this._buildPackingStation();
+    this._buildDtfLineStation();
     this._buildShowcase();
 
     this.resetPlatenTexture(0);
@@ -267,55 +270,187 @@ export class StudioScene {
   }
 
   _buildDeskStation() {
-    // 3D PC Workstation + Lightbox at x = -5.4, z = -1.35
+    // 3D Pro Creator PC Workstation + Lightbox at x = -5.4, z = -1.35
     const group = new THREE.Group();
     group.position.set(-5.4, 1.08, -1.35);
 
-    const chassisMat = new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.45, metalness: 0.4 });
-    const standMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.65 });
+    const chassisMat = new THREE.MeshStandardMaterial({ color: 0x12161f, roughness: 0.42, metalness: 0.48 });
+    const aluminumMat = new THREE.MeshStandardMaterial({ color: 0x9aa5b4, roughness: 0.26, metalness: 0.84 });
+    const darkAluminumMat = new THREE.MeshStandardMaterial({ color: 0x3b4454, roughness: 0.34, metalness: 0.72 });
+    const keycapMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.58, metalness: 0.12 });
+    const deskMatMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.92, metalness: 0.04 });
 
-    // Monitor stand & base
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.04, 0.44), standMat);
-    base.position.set(0, 0.02, -0.42);
-    group.add(base);
+    // Wide dark felt desk mat underneath workstation
+    const deskMat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.008, 0.95), deskMatMat);
+    deskMat.position.set(0.06, 0.004, 0.02);
+    deskMat.receiveShadow = true;
+    group.add(deskMat);
 
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.48, 0.08), standMat);
-    neck.position.set(0, 0.28, -0.5);
-    group.add(neck);
+    // Ergonomic brushed-aluminum monitor stand (weighted slim base + angled neck + cable grommet + VESA hinge)
+    const basePlate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.024, 0.42), aluminumMat);
+    basePlate.position.set(0, 0.016, -0.44);
+    basePlate.castShadow = true;
+    const basePad = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.008, 0.38), chassisMat);
+    basePad.position.set(0, 0.004, -0.44);
 
-    // Wide PC Monitor bezel
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(1.96, 1.24, 0.08), chassisMat);
-    bezel.position.set(0, 0.88, -0.42);
-    bezel.castShadow = true;
-    group.add(bezel);
+    const standNeck = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.52, 0.042), aluminumMat);
+    standNeck.position.set(0, 0.27, -0.52);
+    standNeck.rotation.x = -0.14;
+    standNeck.castShadow = true;
+    // Cable pass-through oval hole detail on neck
+    const cableSlot = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.048), chassisMat);
+    cableSlot.position.set(0, 0.19, -0.51);
+    cableSlot.rotation.x = -0.14;
+    // Rear VESA tilt hinge block
+    const vesaHub = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.07), darkAluminumMat);
+    vesaHub.position.set(0, 0.84, -0.51);
+    group.add(basePlate, basePad, standNeck, cableSlot, vesaHub);
 
-    // Dark Photoshop-style monitor backdrop
-    const monitorBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.84, 1.12),
-      new THREE.MeshBasicMaterial({ color: 0x1e222b })
+    // Pro 27" Widescreen Monitor Body (slim aluminum outer rim + rear stepped housing + thin 3-side micro-bezel)
+    const outerRim = new THREE.Mesh(new THREE.BoxGeometry(2.02, 1.28, 0.045), aluminumMat);
+    outerRim.position.set(0, 0.89, -0.435);
+    outerRim.castShadow = true;
+    const rearHousing = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.96, 0.045), chassisMat);
+    rearHousing.position.set(0, 0.89, -0.47);
+    const frontBezel = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.24, 0.02), chassisMat);
+    frontBezel.position.set(0, 0.89, -0.405);
+    // Brushed aluminum bottom chin bar + subtle power status LED + bottom OSD micro-buttons
+    const bottomChin = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.075, 0.024), darkAluminumMat);
+    bottomChin.position.set(0, 0.305, -0.403);
+    const brandBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.014, 0.008), aluminumMat);
+    brandBar.position.set(0, 0.305, -0.388);
+    const powerLed = new THREE.Mesh(
+      new THREE.SphereGeometry(0.009, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
     );
-    monitorBg.position.set(0, 0.88, -0.376);
+    powerLed.position.set(0.86, 0.305, -0.388);
+    // Top-center webcam lens + dual mic pinholes
+    const webcamRing = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.008, 14), darkAluminumMat);
+    webcamRing.rotation.x = Math.PI / 2;
+    webcamRing.position.set(0, 1.482, -0.392);
+    const webcamLens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.009, 12),
+      new THREE.MeshBasicMaterial({ color: 0x0ea5e9 })
+    );
+    webcamLens.position.set(0, 1.482, -0.387);
+    group.add(outerRim, rearHousing, frontBezel, bottomChin, brandBar, powerLed, webcamRing, webcamLens);
+
+    // High-resolution Pro Creative Workspace OS Backdrop Texture (menu bar, left tool dock, right layer panel, bottom dock)
+    const osCan = document.createElement("canvas");
+    osCan.width = 512;
+    osCan.height = 304;
+    const octx = osCan.getContext?.("2d");
+    if (octx) {
+      octx.fillStyle = "#161a23";
+      octx.fillRect(0, 0, 512, 304);
+      // Top OS & app menu bar
+      octx.fillStyle = "#0f131b";
+      octx.fillRect(0, 0, 512, 18);
+      octx.fillStyle = "#ef4444";
+      octx.beginPath();
+      octx.arc(10, 9, 3.2, 0, Math.PI * 2);
+      octx.fill();
+      octx.fillStyle = "#f59e0b";
+      octx.beginPath();
+      octx.arc(21, 9, 3.2, 0, Math.PI * 2);
+      octx.fill();
+      octx.fillStyle = "#22c55e";
+      octx.beginPath();
+      octx.arc(32, 9, 3.2, 0, Math.PI * 2);
+      octx.fill();
+      octx.fillStyle = "#cbd5e1";
+      octx.font = "700 9px sans-serif";
+      octx.fillText("StudioVector Pro  •  ファイル  編集  レイヤー  書式  表示", 46, 12);
+      octx.fillStyle = "#94a3b8";
+      octx.fillText("100%  CMYK  11:34", 422, 12);
+
+      // Left vertical tool palette
+      octx.fillStyle = "#1e2431";
+      octx.fillRect(4, 22, 26, 256);
+      octx.strokeStyle = "rgba(148,163,184,0.2)";
+      octx.strokeRect(4, 22, 26, 256);
+      for (let i = 0; i < 9; i++) {
+        octx.fillStyle = i === 1 ? "#0284c7" : "#334155";
+        octx.fillRect(9, 29 + i * 26, 16, 18);
+      }
+
+      // Right inspector / layer panel
+      octx.fillStyle = "#1e2431";
+      octx.fillRect(418, 22, 90, 256);
+      octx.strokeStyle = "rgba(148,163,184,0.2)";
+      octx.strokeRect(418, 22, 90, 256);
+      octx.fillStyle = "#94a3b8";
+      octx.font = "700 8px sans-serif";
+      octx.fillText("LAYERS", 425, 35);
+      for (let i = 0; i < 5; i++) {
+        octx.fillStyle = i === 0 ? "rgba(56,189,248,0.25)" : "#0f172a";
+        octx.fillRect(424, 42 + i * 24, 78, 19);
+        octx.fillStyle = i === 0 ? "#7dd3fc" : "#64748b";
+        octx.fillRect(429, 48 + i * 24, 46, 6);
+      }
+      octx.fillStyle = "#94a3b8";
+      octx.fillText("SWATCHES", 425, 178);
+      const swCols = ["#38bdf8", "#f97316", "#facc15", "#22c55e", "#e879f9", "#ffffff"];
+      swCols.forEach((c, idx) => {
+        octx.fillStyle = c;
+        octx.fillRect(424 + (idx % 3) * 26, 186 + Math.floor(idx / 3) * 20, 20, 14);
+      });
+
+      // Bottom status & dock bar
+      octx.fillStyle = "#0f131b";
+      octx.fillRect(0, 284, 512, 20);
+      for (let i = 0; i < 6; i++) {
+        octx.fillStyle = i === 2 ? "#38bdf8" : "#334155";
+        octx.fillRect(196 + i * 20, 288, 14, 12);
+      }
+    }
+    const osTex = new THREE.CanvasTexture(osCan);
+    osTex.colorSpace = THREE.SRGBColorSpace;
+    const monitorBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.9, 1.1),
+      new THREE.MeshBasicMaterial({ map: osTex })
+    );
+    monitorBg.position.set(0, 0.92, -0.391);
     group.add(monitorBg);
 
-    // Clickable design artboard displayed on the 3D PC screen!
+    // Clickable design artboard displayed cleanly inside the 3D PC workspace!
     this.pcScreenMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.98, 0.98),
+      new THREE.PlaneGeometry(0.92, 0.92),
       new THREE.MeshBasicMaterial({
         map: this.filmTexture,
         color: 0xffffff,
       })
     );
-    this.pcScreenMesh.position.set(0, 0.88, -0.372);
+    this.pcScreenMesh.position.set(-0.08, 0.92, -0.386);
     group.add(this.pcScreenMesh);
 
-    // Keyboard & Mouse in front of monitor
-    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.035, 0.32), chassisMat);
-    kb.position.set(-0.1, 0.02, 0.22);
-    group.add(kb);
+    // Low-profile Aluminum Creator Keyboard with sculpted key clusters
+    const kbGroup = new THREE.Group();
+    kbGroup.position.set(-0.08, 0.02, 0.22);
+    kbGroup.rotation.x = 0.06;
+    const kbChassis = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.022, 0.32), aluminumMat);
+    kbChassis.castShadow = true;
+    kbGroup.add(kbChassis);
+    for (let row = 0; row < 4; row++) {
+      const keyRow = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.014, 0.048), keycapMat);
+      keyRow.position.set(0, 0.015, -0.1 + row * 0.064);
+      kbGroup.add(keyRow);
+    }
+    const spaceBar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.014, 0.044), keycapMat);
+    spaceBar.position.set(-0.04, 0.015, 0.12);
+    kbGroup.add(spaceBar);
+    group.add(kbGroup);
 
-    const mouse = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.22), chassisMat);
-    mouse.position.set(0.64, 0.02, 0.24);
-    group.add(mouse);
+    // Sculpted Wireless Ergonomic Mouse + Metallic Scroll Wheel
+    const mouseGroup = new THREE.Group();
+    mouseGroup.position.set(0.64, 0.022, 0.24);
+    const mouseBody = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), chassisMat);
+    mouseBody.scale.set(0.78, 0.36, 1.25);
+    const mouseWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.014, 12), aluminumMat);
+    mouseWheel.rotation.z = Math.PI / 2;
+    mouseWheel.position.set(0, 0.028, -0.045);
+    mouseGroup.add(mouseBody, mouseWheel);
+    group.add(mouseGroup);
 
     // Small lightbox tray to the right of keyboard for printed film preview
     this.filmMesh = new THREE.Mesh(
@@ -338,23 +473,76 @@ export class StudioScene {
     const group = new THREE.Group();
     group.position.set(-2.6, 1.08, -1.35);
 
-    const base = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.34, 1.85),
-      new THREE.MeshStandardMaterial({ color: 0x262936, roughness: 0.5, metalness: 0.35 })
-    );
-    base.position.y = 0.17;
+    const chassisMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.44, metalness: 0.52 });
+    const brushedSteel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.82 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.88 });
+
+    // 4 anti-vibration rubber feet
+    for (const [fx, fz] of [[-0.98, -0.8], [0.98, -0.8], [-0.98, 0.8], [0.98, 0.8]]) {
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.04, 14), rubberMat);
+      foot.position.set(fx, 0.02, fz);
+      group.add(foot);
+    }
+
+    // Main powder-coated steel chassis
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.32, 1.88), chassisMat);
+    base.position.y = 0.19;
     base.castShadow = true;
+    base.receiveShadow = true;
     group.add(base);
+
+    // Side ventilation louvers (cooling slits for UV lamp ballast)
+    for (const sx of [-1.125, 1.125]) {
+      for (let i = -3; i <= 3; i++) {
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.016, 0.14), rubberMat);
+        slit.position.set(sx, 0.18 + (i % 2) * 0.04, i * 0.18);
+        group.add(slit);
+      }
+    }
+
+    // Brushed stainless top bezel frame around tempered UV glass + 4 corner fasteners
+    for (const [bx, bz, bw, bd] of [
+      [0, -0.82, 2.22, 0.18],
+      [0, 0.82, 2.22, 0.18],
+      [-1.02, 0, 0.18, 1.48],
+      [1.02, 0, 0.18, 1.48],
+    ]) {
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.024, bd), brushedSteel);
+      rim.position.set(bx, 0.36, bz);
+      group.add(rim);
+    }
+    for (const [cx, cz] of [[-1.03, -0.84], [1.03, -0.84], [-1.03, 0.84], [1.03, 0.84]]) {
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.012, 10), rubberMat);
+      screw.position.set(cx, 0.376, cz);
+      group.add(screw);
+    }
+
+    // 6 parallel UV-LED / chemical fluorescent tubes visible beneath frosted tempered glass
+    const uvTubeMat = new THREE.MeshStandardMaterial({
+      color: 0xede9fe,
+      emissive: 0x8b5cf6,
+      emissiveIntensity: 0.45,
+      roughness: 0.22,
+    });
+    for (let i = 0; i < 6; i++) {
+      const tz = -0.6 + i * 0.24;
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.78, 12), uvTubeMat);
+      tube.rotation.z = Math.PI / 2;
+      tube.position.set(0, 0.315, tz);
+      group.add(tube);
+    }
 
     this.uvGlassMat = new THREE.MeshStandardMaterial({
       color: 0x4c1d95,
       emissive: 0x7c3aed,
-      emissiveIntensity: 0.12,
-      roughness: 0.15,
+      emissiveIntensity: 0.14,
+      roughness: 0.12,
+      transparent: true,
+      opacity: 0.78,
     });
-    const uvGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 1.5), this.uvGlassMat);
+    const uvGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.48), this.uvGlassMat);
     uvGlass.rotation.x = -Math.PI / 2;
-    uvGlass.position.y = 0.345;
+    uvGlass.position.y = 0.356;
     group.add(uvGlass);
 
     // Vivid upward UV light beam sheets around the UV glass bed (shown while UV light is ON!)
@@ -381,91 +569,97 @@ export class StudioScene {
     this.uvRaysGroup.visible = false;
     group.add(this.uvRaysGroup);
 
-    // Back-Right 3D UV Exposure Switch (positioned at x=1.30, z=-0.18 — 100% clear of the open lid!)
-    this.uvSwitchGroup = new THREE.Group();
-    this.uvSwitchGroup.position.set(1.3, 0.36, -0.18);
-    const swHousing = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.14, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 })
-    );
-    swHousing.userData.uvSwitch = true;
-    this.uvSwitchBtnMat = new THREE.MeshStandardMaterial({
-      color: 0x7c3aed,
-      emissive: 0xa855f7,
-      emissiveIntensity: 0.7,
-      roughness: 0.25,
-    });
-    this.uvSwitchBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.08, 0.07, 20), this.uvSwitchBtnMat);
-    this.uvSwitchBtn.position.set(0, 0.09, 0.02);
-    this.uvSwitchBtn.userData.uvSwitch = true;
+    // Integrated Angled Front Control Console (Real-world layout: Digital 92s Timer + Illuminated UV Switch side-by-side!)
+    const consoleBody = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.24, 0.16), chassisMat);
+    consoleBody.position.set(0.5, 0.22, 0.99);
+    consoleBody.rotation.x = -0.42;
+    const consoleTrim = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.022, 0.17), brushedSteel);
+    consoleTrim.position.set(0.5, 0.33, 0.94);
+    consoleTrim.rotation.x = -0.42;
+    group.add(consoleBody, consoleTrim);
 
-    // Self-lit "⚡ UV露光SW" label mounted clearly above & behind button (zero lid clipping!)
-    const uvLblCan = document.createElement("canvas");
-    uvLblCan.width = 240;
-    uvLblCan.height = 80;
-    const ulCtx = uvLblCan.getContext("2d");
-    ulCtx.fillStyle = "#1e1b4b";
-    ulCtx.fillRect(0, 0, 240, 80);
-    ulCtx.strokeStyle = "#c084fc";
-    ulCtx.lineWidth = 6;
-    ulCtx.strokeRect(4, 4, 232, 72);
-    ulCtx.fillStyle = "#ffffff";
-    ulCtx.font = "bold 28px 'Noto Sans JP', sans-serif";
-    ulCtx.textAlign = "center";
-    ulCtx.textBaseline = "middle";
-    ulCtx.fillText("⚡ UV露光SW", 120, 42);
-    const uvLblTex = new THREE.CanvasTexture(uvLblCan);
-    uvLblTex.colorSpace = THREE.SRGBColorSpace;
-    const uvLblPlate = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.14),
-      new THREE.MeshBasicMaterial({ map: uvLblTex })
-    );
-    uvLblPlate.position.set(0, 0.22, -0.06);
-    uvLblPlate.rotation.x = -0.35;
-    uvLblPlate.userData.uvSwitch = true;
-
-    this.uvSwitchHaloMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
-      transparent: true,
-      opacity: 0.8,
-      side: THREE.DoubleSide,
-    });
-    const uvSwitchHalo = new THREE.Mesh(new THREE.RingGeometry(0.095, 0.125, 24), this.uvSwitchHaloMat);
-    uvSwitchHalo.rotation.x = -Math.PI / 2;
-    uvSwitchHalo.position.set(0, 0.075, 0.02);
-    this.uvSwitchGroup.add(swHousing, this.uvSwitchBtn, uvLblPlate, uvSwitchHalo);
-    group.add(this.uvSwitchGroup);
-
-    // Front-Right 3D 92-Second Digital Timer (mounted cleanly on angled front face — zero clipping!)
+    // Front-Right Integrated 92-Second Digital Timer (left side of front console)
     this.uvTimerCanvas = document.createElement("canvas");
     this.uvTimerCanvas.width = 256;
     this.uvTimerCanvas.height = 108;
     this.uvTimerTex = new THREE.CanvasTexture(this.uvTimerCanvas);
     this.uvTimerTex.colorSpace = THREE.SRGBColorSpace;
     const timerGroup = new THREE.Group();
-    timerGroup.position.set(0.76, 0.42, 0.92);
-    timerGroup.rotation.x = -0.52;
-    const timerBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.54, 0.22, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 })
-    );
+    timerGroup.position.set(0.24, 0.24, 1.045);
+    timerGroup.rotation.x = -0.42;
+    const timerBox = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.2, 0.045), rubberMat);
     const timerFace = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.5, 0.2),
+      new THREE.PlaneGeometry(0.5, 0.18),
       new THREE.MeshBasicMaterial({ map: this.uvTimerTex })
     );
-    timerFace.position.z = 0.043;
+    timerFace.position.z = 0.025;
     timerGroup.add(timerBox, timerFace);
     group.add(timerGroup);
     this.updateUVTimerDisplay(88.0, false);
 
-    this.exposureLidPivot = new THREE.Group();
-    this.exposureLidPivot.position.set(0, 0.35, -0.9);
-    const lid = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.08, 1.85),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.35 })
+    // Front-Right Integrated 3D UV Exposure Switch (right side of front console — real-world ergonomic placement!)
+    this.uvSwitchGroup = new THREE.Group();
+    this.uvSwitchGroup.position.set(0.84, 0.24, 1.045);
+    this.uvSwitchGroup.rotation.x = -0.42;
+    const swHousing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.05), rubberMat);
+    swHousing.userData.uvSwitch = true;
+    const swCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.082, 0.03, 20), brushedSteel);
+    swCollar.rotation.x = Math.PI / 2;
+    swCollar.position.set(0, -0.02, 0.032);
+    swCollar.userData.uvSwitch = true;
+    this.uvSwitchBtnMat = new THREE.MeshStandardMaterial({
+      color: 0x7c3aed,
+      emissive: 0xa855f7,
+      emissiveIntensity: 0.75,
+      roughness: 0.22,
+    });
+    this.uvSwitchBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.048, 20), this.uvSwitchBtnMat);
+    this.uvSwitchBtn.rotation.x = Math.PI / 2;
+    this.uvSwitchBtn.position.set(0, -0.02, 0.056);
+    this.uvSwitchBtn.userData.uvSwitch = true;
+
+    // Self-lit "⚡ UV露光SW" badge mounted right above the push switch
+    const uvLblCan = document.createElement("canvas");
+    uvLblCan.width = 240;
+    uvLblCan.height = 72;
+    const ulCtx = uvLblCan.getContext("2d");
+    ulCtx.fillStyle = "#1e1b4b";
+    ulCtx.fillRect(0, 0, 240, 72);
+    ulCtx.strokeStyle = "#c084fc";
+    ulCtx.lineWidth = 6;
+    ulCtx.strokeRect(4, 4, 232, 64);
+    ulCtx.fillStyle = "#ffffff";
+    ulCtx.font = "bold 28px 'Noto Sans JP', sans-serif";
+    ulCtx.textAlign = "center";
+    ulCtx.textBaseline = "middle";
+    ulCtx.fillText("⚡ UV露光SW", 120, 38);
+    const uvLblTex = new THREE.CanvasTexture(uvLblCan);
+    uvLblTex.colorSpace = THREE.SRGBColorSpace;
+    const uvLblPlate = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.4, 0.12),
+      new THREE.MeshBasicMaterial({ map: uvLblTex })
     );
-    lid.position.set(0, 0.04, 0.9);
-    this.exposureLidPivot.add(lid);
+    uvLblPlate.position.set(0, 0.165, 0.035);
+    uvLblPlate.userData.uvSwitch = true;
+
+    this.uvSwitchHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const uvSwitchHalo = new THREE.Mesh(new THREE.RingGeometry(0.082, 0.112, 24), this.uvSwitchHaloMat);
+    uvSwitchHalo.position.set(0, -0.02, 0.048);
+    this.uvSwitchGroup.add(swHousing, swCollar, this.uvSwitchBtn, uvLblPlate, uvSwitchHalo);
+    group.add(this.uvSwitchGroup);
+
+    this.exposureLidPivot = new THREE.Group();
+    this.exposureLidPivot.position.set(0, 0.36, -0.92);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.075, 1.88), chassisMat);
+    lid.position.set(0, 0.038, 0.92);
+    const lidHandle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.028, 0.045), brushedSteel);
+    lidHandle.position.set(0, 0.085, 1.82);
+    this.exposureLidPivot.add(lid, lidHandle);
     this.exposureLidPivot.rotation.x = -1.35;
     group.add(this.exposureLidPivot);
 
@@ -632,44 +826,116 @@ export class StudioScene {
       ironPlate: ironOutline,
     };
 
-    // 3) Water-filled Poly Tank (水の入ったポリタンク) — stored under the desk
+    // 3) Realistic Molded HDPE Water-filled Poly Tank (20L 工業用ポリタンク) — stored under the desk
     this.expWaterTank = new THREE.Group();
-    const tankShell = new THREE.Mesh(
-      new THREE.BoxGeometry(0.68, 0.58, 0.44),
-      new THREE.MeshStandardMaterial({
-        color: 0xf1f5f9,
-        transparent: true,
-        opacity: 0.78,
-        roughness: 0.3,
-      })
-    );
+    const hdpeMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf1f5f9,
+      transparent: true,
+      opacity: 0.74,
+      roughness: 0.32,
+      clearcoat: 0.38,
+    });
+    const hdpeSolidMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.38 });
+    const tankShell = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.52, 0.42), hdpeMat);
+    tankShell.position.y = -0.02;
     tankShell.castShadow = true;
-    tankShell.userData.weightKey = "waterTank";
+
+    // Molded tapered top shoulder
+    const tankShoulder = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 0.36), hdpeMat);
+    tankShoulder.position.y = 0.27;
+
+    // 3 horizontal structural molding ribs (classic Japanese poly tank silhouette)
+    for (const ry of [-0.16, 0.0, 0.15]) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.675, 0.024, 0.435), hdpeSolidMat);
+      rib.position.y = ry;
+      rib.userData.weightKey = "waterTank";
+      this.expWaterTank.add(rib);
+    }
+
+    // Translucent interior water volume + bright meniscus top surface (~75% full)
     const tankWater = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.44, 0.38),
-      new THREE.MeshStandardMaterial({
+      new THREE.BoxGeometry(0.6, 0.41, 0.36),
+      new THREE.MeshPhysicalMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.65,
-        roughness: 0.15,
+        opacity: 0.62,
+        roughness: 0.12,
+        clearcoat: 0.6,
       })
     );
-    tankWater.position.y = -0.05;
-    tankWater.userData.weightKey = "waterTank";
+    tankWater.position.y = -0.06;
+    const waterMeniscus = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.59, 0.35),
+      new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+    waterMeniscus.rotation.x = -Math.PI / 2;
+    waterMeniscus.position.y = 0.146;
+
+    // Front liter graduation scale (5L / 10L / 15L)
+    const scaleCan = document.createElement("canvas");
+    scaleCan.width = 128;
+    scaleCan.height = 192;
+    const sctx = scaleCan.getContext?.("2d");
+    if (sctx) {
+      sctx.clearRect(0, 0, 128, 192);
+      sctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      sctx.font = "800 18px sans-serif";
+      for (const [label, sy] of [["15L", 40], ["10L", 96], ["5L", 152]]) {
+        sctx.fillRect(10, sy - 2, 34, 4);
+        sctx.fillText(label, 52, sy + 6);
+      }
+    }
+    const scaleTex = new THREE.CanvasTexture(scaleCan);
+    const scalePlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.22, 0.36),
+      new THREE.MeshBasicMaterial({ map: scaleTex, transparent: true })
+    );
+    scalePlane.position.set(-0.18, -0.02, 0.214);
+
+    // Molded hollow arch carry handle on top-left
+    const handlePostL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.07), hdpeSolidMat);
+    handlePostL.position.set(-0.22, 0.34, 0);
+    const handlePostR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.07), hdpeSolidMat);
+    handlePostR.position.set(-0.02, 0.34, 0);
+    const handleGrip = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.045, 0.075), hdpeSolidMat);
+    handleGrip.position.set(-0.12, 0.38, 0);
+
+    // Threaded filler neck + ridged blue screw cap + secondary air-vent cap
+    const fillerNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.05, 18), hdpeSolidMat);
+    fillerNeck.position.set(0.18, 0.325, 0);
     const tankCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.065, 0.065, 0.08, 16),
-      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 })
+      new THREE.CylinderGeometry(0.066, 0.068, 0.058, 18),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35 })
     );
-    tankCap.position.set(0.18, 0.32, 0);
-    const tankHandle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.06, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 })
+    tankCap.position.set(0.18, 0.365, 0);
+    const ventCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.032, 0.035, 14),
+      new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.35 })
     );
-    tankHandle.position.set(-0.1, 0.32, 0);
+    ventCap.position.set(0.06, 0.325, -0.1);
+
     const tankCallout = makeWeightCallout("③ おもり（水タンク）", "#a78bfa", "waterTank");
-    tankCallout.position.set(0, 0.62, 0.08);
+    tankCallout.position.set(0, 0.66, 0.08);
     tankCallout.scale.set(1.06, 0.45, 1);
-    this.expWaterTank.add(tankShell, tankWater, tankCap, tankHandle, tankCallout);
+
+    const tankParts = [
+      tankShell,
+      tankShoulder,
+      tankWater,
+      waterMeniscus,
+      scalePlane,
+      handlePostL,
+      handlePostR,
+      handleGrip,
+      fillerNeck,
+      tankCap,
+      ventCap,
+      tankCallout,
+    ];
+    for (const part of tankParts) {
+      part.userData.weightKey = "waterTank";
+      this.expWaterTank.add(part);
+    }
     group.add(this.expWaterTank);
 
     this.expWeightCallouts = {
@@ -824,21 +1090,9 @@ export class StudioScene {
     ragStack.rotation.y = -0.18;
     group.add(ragStack);
 
-    // 3D Touch Hand for feeling damp spots on the developed plate (手で触れて湿り確認)
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.72 });
-    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-    this.plateTouchHand = new THREE.Group();
-    const tPalm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.2), skinMat);
-    const tFingers = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.14), skinMat);
-    tFingers.position.set(0, -0.005, -0.14);
-    const tWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.22, 12), skinMat);
-    tWrist.position.set(0, 0.06, 0.18);
-    tWrist.rotation.x = Math.PI / 2.2;
-    const tArm = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.088, 0.48, 12), sleeveMat);
-    tArm.position.set(0, 0.14, 0.48);
-    tArm.rotation.x = Math.PI / 2.2;
-    this.plateTouchHand.add(tPalm, tFingers, tWrist, tArm);
-    this.plateTouchHand.position.set(0, 0.18, 0);
+    // 3D Anatomically Sculpted Touch Hand for feeling damp spots on the developed plate (手で触れて湿り確認)
+    this.plateTouchHand = createTouchCheckHand(THREE);
+    this.plateTouchHand.position.set(0, 0.16, 0);
     this.plateTouchHand.visible = false;
     group.add(this.plateTouchHand);
 
@@ -940,10 +1194,10 @@ export class StudioScene {
       opacity: 1,
     });
 
-    const longArm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 1.15), this.squareSteelMat);
-    longArm.position.set(0, 0, 0.575);
-    const shortArm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.01, 0.06), this.squareSteelMat);
-    shortArm.position.set(0.31, 0, 0.03);
+    const longArm = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.01, 0.84), this.squareSteelMat);
+    longArm.position.set(0, 0, 0.42);
+    const shortArm = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.01, 0.052), this.squareSteelMat);
+    shortArm.position.set(0.23, 0, 0.026);
     sq.add(longArm, shortArm);
 
     // Black tick lines along the arms
@@ -952,14 +1206,14 @@ export class StudioScene {
       transparent: true,
       opacity: 1,
     });
-    for (let i = 1; i <= 10; i++) {
-      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.012, 0.008), this.squareTickMat);
-      tick.position.set(0.015, 0.002, i * 0.1);
+    for (let i = 1; i <= 8; i++) {
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.012, 0.007), this.squareTickMat);
+      tick.position.set(0.013, 0.002, i * 0.095);
       sq.add(tick);
     }
-    for (let i = 1; i <= 5; i++) {
-      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.012, 0.025), this.squareTickMat);
-      tick.position.set(i * 0.1, 0.002, 0.045);
+    for (let i = 1; i <= 4; i++) {
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.012, 0.022), this.squareTickMat);
+      tick.position.set(i * 0.095, 0.002, 0.038);
       sq.add(tick);
     }
     // Anatomically sculpted 3D Hand & Forearm holding the carpenter's square (曲尺を手で持つ)
@@ -976,8 +1230,8 @@ export class StudioScene {
   }
 
   setSquareOffset(normX, normY) {
-    // Span the full platen & neck tab area (x: -0.82..+0.82, z: 0.23..2.07)
-    this.carpenterSquare.position.set(normX * 0.82, 1.36, 1.15 + normY * 0.92);
+    // Span the 0.7x platen & neck tab area (x: -0.58..+0.58, z: 0.51..1.79)
+    this.carpenterSquare.position.set(normX * 0.58, 1.355, 1.15 + normY * 0.64);
   }
 
   setSquareFlipped(flippedX, flippedY = false) {
@@ -1260,6 +1514,11 @@ export class StudioScene {
     this.heatPressGroup = hp.heatPressGroup;
     this.heatPressGarment = hp.heatPressGarment;
     this.heatPressPaper = hp.heatPressPaper;
+    this.heatPressPeelHandle = hp.heatPressPeelHandle;
+    this.heatPressPeelHand = createPeelPinchHand(THREE);
+    this.heatPressPeelHand.position.set(-0.34, 1.21, 0.42);
+    this.heatPressPeelHand.visible = false;
+    this.heatPressGroup.add(this.heatPressPeelHand);
     this.heatPressPivot = hp.heatPressPivot;
     this.heatPressCarryGroup = hp.heatPressCarryGroup;
     this.heatPressLeverGlow = hp.heatPressLeverGlow;
@@ -1268,6 +1527,131 @@ export class StudioScene {
     this.heatPressLight = hp.heatPressLight;
     this.heatPressState = hp.heatPressState;
     this.scene.add(this.heatPressGroup);
+  }
+
+  _buildDtfLineStation() {
+    this.dtfFilmCanvas = this._makeRectCanvas(256, 256);
+    const fctx = this.dtfFilmCanvas.getContext("2d");
+    fctx.fillStyle = "#e2e8f0";
+    fctx.fillRect(0, 0, 256, 256);
+    this.dtfFilmTexture = new THREE.CanvasTexture(this.dtfFilmCanvas);
+    this.dtfFilmTexture.colorSpace = THREE.SRGBColorSpace;
+    const dtf = createDtfLineStation(this.dtfFilmTexture);
+    this.dtfLineGroup = dtf.group;
+    this.dtfCarriage = dtf.dtfCarriage;
+    this.dtfWhiteStirLed = dtf.dtfWhiteStirLed;
+    this.dtfWhiteBottle = dtf.dtfWhiteBottle;
+    this.dtfBottleFluidUpper = dtf.dtfBottleFluidUpper;
+    this.dtfFilmSheet = dtf.dtfFilmSheet;
+    this.dtfShakerFilm = dtf.dtfShakerFilm;
+    this.dtfHopperBody = dtf.dtfHopperBody;
+    this.dtfOvenWindow = dtf.dtfOvenWindow;
+    this.dtfHmiScreen = dtf.dtfHmiScreen;
+    this.dtfPowderCoatMesh = dtf.dtfPowderCoatMesh;
+    this.dtfPowderGroup = dtf.dtfPowderGroup;
+    this.dtfPowderPuffs = dtf.dtfPowderPuffs;
+    this.dtfShakerBar = dtf.shakerBar;
+    this.dtfIrTubes = dtf.dtfIrTubes;
+    this.dtfCureLight = dtf.dtfCureLight;
+    this.dtfCureSteamGroup = dtf.dtfCureSteamGroup;
+    this.dtfCureSteamPuffs = dtf.dtfCureSteamPuffs;
+    this.dtfCoolingFans = dtf.dtfCoolingFans;
+    this.dtfTakeUpRoll = dtf.dtfTakeUpRoll;
+    this.dtfHmiCanvas = dtf.dtfHmiCanvas;
+    this.dtfHmiTexture = dtf.dtfHmiTexture;
+    this.dtfLineState = {
+      printing: false,
+      whiteStirred: false,
+      whiteStirPct: 0,
+      whiteBottleVisible: false,
+      bottleShakeTimer: 0,
+      cleaningHead: false,
+      nozzleSweepTimer: 0,
+      powderActive: false,
+      shaking: false,
+      curing: false,
+      cureTemp: 130,
+      cureSec: 75,
+    };
+    this.scene.add(dtf.group);
+  }
+
+  setDtfLineState({
+    printing,
+    whiteStirred,
+    whiteStirPct,
+    whiteBottleVisible,
+    shakeBottlePulse,
+    nozzleCheckMode,
+    cleaningHead,
+    powderActive,
+    powderPct,
+    shaking,
+    shakeCleaned,
+    curing,
+    cureTemp,
+    cureSec,
+    filmCanvas,
+  } = {}) {
+    if (!this.dtfLineState) return;
+    if (printing !== undefined) this.dtfLineState.printing = Boolean(printing);
+    if (whiteStirred !== undefined) this.dtfLineState.whiteStirred = Boolean(whiteStirred);
+    if (typeof whiteStirPct === "number") this.dtfLineState.whiteStirPct = whiteStirPct;
+    if (whiteBottleVisible !== undefined) this.dtfLineState.whiteBottleVisible = Boolean(whiteBottleVisible);
+    if (shakeBottlePulse) this.dtfLineState.bottleShakeTimer = 0.65;
+    if (cleaningHead !== undefined) this.dtfLineState.cleaningHead = Boolean(cleaningHead);
+    if (powderActive !== undefined) this.dtfLineState.powderActive = Boolean(powderActive);
+    if (shaking !== undefined) this.dtfLineState.shaking = Boolean(shaking);
+    if (curing !== undefined) this.dtfLineState.curing = Boolean(curing);
+    if (typeof cureTemp === "number") this.dtfLineState.cureTemp = cureTemp;
+    if (typeof cureSec === "number") this.dtfLineState.cureSec = cureSec;
+
+    if (this.dtfWhiteStirLed) {
+      this.dtfWhiteStirLed.material.color.set(this.dtfLineState.whiteStirred ? 0x4ade80 : 0xfacc15);
+    }
+    if (this.dtfWhiteBottle) {
+      this.dtfWhiteBottle.visible = this.dtfLineState.whiteBottleVisible;
+      if (this.dtfBottleFluidUpper) {
+        const mix = Math.max(0, Math.min(1, (this.dtfLineState.whiteStirPct || 0) / 100));
+        // Transitions from settled pale translucent gray (#cbd5e1) to rich uniform opaque white (#ffffff)
+        const cVal = Math.round(203 + mix * 52);
+        this.dtfBottleFluidUpper.material.color.setRGB(cVal / 255, Math.min(255, cVal + 4) / 255, Math.min(255, cVal + 10) / 255);
+      }
+    }
+    if (this.dtfPowderGroup) {
+      this.dtfPowderGroup.visible = this.dtfLineState.powderActive || this.dtfLineState.shaking;
+    }
+    if (this.dtfPowderCoatMesh && (typeof powderPct === "number" || shakeCleaned !== undefined)) {
+      const pRatio = typeof powderPct === "number" ? Math.max(0, Math.min(1, powderPct / 100)) : 0;
+      this.dtfPowderCoatMesh.material.opacity = shakeCleaned ? pRatio * 0.24 : pRatio * 0.62;
+    }
+    if (this.dtfIrTubes) {
+      const heatRatio = Math.max(0.2, Math.min(1.6, ((this.dtfLineState.cureTemp || 130) - 90) / 55));
+      const intensity = this.dtfLineState.curing ? 1.55 * heatRatio : 0.38;
+      for (const tube of this.dtfIrTubes) {
+        tube.material.emissiveIntensity = intensity;
+      }
+    }
+    if (this.dtfHmiCanvas && this.dtfHmiTexture) {
+      redrawDtfHmiCanvas(this.dtfHmiCanvas, {
+        cureTemp: this.dtfLineState.cureTemp,
+        cureSec: this.dtfLineState.cureSec,
+        curing: this.dtfLineState.curing,
+        shaking: this.dtfLineState.shaking,
+      });
+      this.dtfHmiTexture.needsUpdate = true;
+    }
+    if (nozzleCheckMode === "ok" || nozzleCheckMode === "clogged") {
+      this.dtfLineState.nozzleSweepTimer = 0.85;
+      drawDtfNozzleCheckCanvas(this.dtfFilmCanvas, { clogged: nozzleCheckMode === "clogged" });
+      this.dtfFilmTexture.needsUpdate = true;
+    } else if (filmCanvas && this.dtfFilmCanvas) {
+      const ctx = this.dtfFilmCanvas.getContext("2d");
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.drawImage(filmCanvas, 16, 16, 224, 224);
+      this.dtfFilmTexture.needsUpdate = true;
+    }
   }
 
   _buildDryingRack() {
@@ -2130,6 +2514,29 @@ export class StudioScene {
     return updateOppBagMesh.call(this, openAmt, fillAmt);
   }
 
+  setPackingBoxDrag(progress) {
+    if (!this.packAnimTargets || !this.packItemGroup || !this.packOppBagGroup) return;
+    if (typeof progress === "number" && Number.isFinite(progress)) {
+      const p = Math.max(0, Math.min(1, progress));
+      // Parabolic lift-and-drop arc from table (-0.82, 1.04, 0.08) over box rim into open mouth (0.64, 1.12, 0.04)
+      const x = -0.82 + (0.64 - -0.82) * p;
+      const z = 0.08 + (0.04 - 0.08) * p;
+      const baseY = 1.04 + (1.12 - 1.04) * p;
+      const y = baseY + Math.sin(p * Math.PI) * 0.94;
+      this.packAnimTargets.boxArc = null;
+      this.packAnimTargets.slideArc = null;
+      this.packAnimTargets.itemPos.set(x, y, z);
+      this.packAnimTargets.bagPos.set(x, y - 0.02, z);
+      this.packItemGroup.position.set(x, y, z);
+      this.packOppBagGroup.position.set(x, y - 0.02, z);
+      if (this.packCarryHand) this.packCarryHand.visible = p > 0.02 && p < 0.96;
+    } else {
+      this.packAnimTargets.itemPos.set(-0.82, 1.04, 0.08);
+      this.packAnimTargets.bagPos.set(-0.82, 1.02, 0.08);
+      if (this.packCarryHand) this.packCarryHand.visible = false;
+    }
+  }
+
   setPackingState({
     mode = "pack",
     hungCount = 0,
@@ -2331,6 +2738,9 @@ export class StudioScene {
       this.inkBeadSegmentsGroup.visible = station === "press_ink";
     }
     this.sprayCan.visible = station === "press_glue";
+    if (this.screenArmPivot) {
+      this.screenArmPivot.visible = station !== "press_glue";
+    }
     this.carpenterSquare.visible = station === "press_fabric";
     if (this.fabricHands && station !== "press_fabric") {
       this.fabricHands.visible = false;
@@ -2392,7 +2802,7 @@ export class StudioScene {
       washout: { pos: [0.3, 3.35, 0.15], target: [0.3, 1.15, -1.35] },
       washout_dry: { pos: [0.3, 3.35, 0.05], target: [0.3, 1.16, -1.35] },
       washout_mask: { pos: [0.3, 3.45, -0.55], target: [0.3, 1.16, -1.35] },
-      press_glue: { pos: [2.4, 3.6, 4.1], target: [2.4, 1.3, 2.4] },
+      press_glue: { pos: [2.4, 3.65, 2.54], target: [2.4, 1.3, 2.4] },
       press_dress: { pos: [3.68, 2.38, 4.45], target: [2.4, 1.32, 2.35] },
       press_fabric: { pos: [2.4, 3.65, 3.95], target: [2.4, 1.32, 2.4] },
       press_reg: { pos: [2.4, 3.65, 3.6], target: [2.4, 1.35, 2.4] },
@@ -2406,6 +2816,9 @@ export class StudioScene {
       dry_conveyor_exit: { pos: [9.15, 2.25, -2.15], target: [6.6, 1.25, -0.75] },
       dry_flash: { pos: [3.45, 2.85, 5.85], target: [3.35, 1.45, 2.4] },
       dry_heatpress: { pos: [3.65, 2.35, 6.95], target: [5.6, 1.32, 5.15] },
+      dtf_print: { pos: [-8.65, 2.3, 4.15], target: [-8.65, 1.22, 1.85] },
+      dtf_powder: { pos: [-5.55, 2.28, 0.72], target: [-6.88, 1.12, 1.68] },
+      dtf_cure: { pos: [-5.15, 2.18, 2.55], target: [-6.86, 1.24, 2.24] },
       packing: { pos: [-4.8, 2.35, 5.85], target: [-4.8, 1.25, 2.8] },
       cleanup_scrape: { pos: [2.4, 3.45, 4.05], target: [2.4, 1.35, 2.4] },
       cleanup_wash: { pos: [0.3, 3.35, 0.15], target: [0.3, 1.15, -1.35] },
@@ -2552,10 +2965,10 @@ export class StudioScene {
   setGarmentOffset(dx, dy) {
     this.state.garmentOffsetX = dx;
     this.state.garmentOffsetY = dy;
-    this.garmentGroup.position.x = dx * 0.28;
-    this.garmentGroup.position.y = 1.32;
-    this.garmentGroup.position.z = 1.15 + dy * 0.28;
-    this.garmentGroup.scale.set(1, 1, 1);
+    this.garmentGroup.position.x = dx * 0.2;
+    this.garmentGroup.position.y = 1.315;
+    this.garmentGroup.position.z = 1.15 + dy * 0.2;
+    this.garmentGroup.scale.set(0.7, 0.7, 0.7);
   }
 
   /**
@@ -2568,23 +2981,24 @@ export class StudioScene {
       this.dressedTeeHands.visible = Boolean(dressing && t < 0.99);
     }
     if (!dressing) {
-      this.garmentGroup.scale.set(1, 1, 1);
+      this.garmentGroup.scale.set(0.7, 0.7, 0.7);
       this.setGarmentOffset(this.state.garmentOffsetX, this.state.garmentOffsetY);
       return;
     }
-    const zPos = THREE.MathUtils.lerp(2.05, 1.15 + this.state.garmentOffsetY * 0.28, t);
-    const xPos = THREE.MathUtils.lerp(0, this.state.garmentOffsetX * 0.28, t);
+    const zPos = THREE.MathUtils.lerp(1.82, 1.15 + this.state.garmentOffsetY * 0.2, t);
+    const xPos = THREE.MathUtils.lerp(0, this.state.garmentOffsetX * 0.2, t);
     const scaleZ = THREE.MathUtils.lerp(0.68, 1.0, t);
-    this.garmentGroup.position.set(xPos, 1.32, zPos);
-    this.garmentGroup.scale.set(1, 1, scaleZ);
+    this.garmentGroup.position.set(xPos, 1.315, zPos);
+    this.garmentGroup.scale.set(0.7, 0.7, 0.7 * scaleZ);
   }
 
   setScreenRegOffset(dx, dy) {
     this.state.screenOffsetX = dx;
     this.state.screenOffsetY = dy;
     if (this.activeScreen.parent === this.screenDock) {
-      this.activeScreen.position.x = dx * 0.28;
-      this.activeScreen.position.z = dy * 0.28;
+      // 0.25 * screenDock scale (0.8) = 0.20 world units, matching setGarmentOffset 1:1
+      this.activeScreen.position.x = dx * 0.25;
+      this.activeScreen.position.z = dy * 0.25;
     }
   }
 
@@ -2672,7 +3086,7 @@ export class StudioScene {
   }
 
   setSqueegeeProgress(normY) {
-    this.squeegee.position.z = 0.62 + normY * 1.06;
+    this.squeegee.position.z = 0.73 + normY * 0.84;
     this.squeegee.position.y = 1.48;
   }
 
@@ -2784,7 +3198,7 @@ export class StudioScene {
     this.spatula.visible = true;
     this.spatulaInkBlob.visible = hasInk;
     this.spatulaInkBlob.position.y = -0.026; // Underside (face-down) touching the screen!
-    this.spatula.position.set((u - 0.5) * 1.12, 1.465, 0.67);
+    this.spatula.position.set((u - 0.5) * 0.9, 1.465, 0.77);
     this.spatula.rotation.order = "XYZ";
     // Subtle dynamic tilt toward the spreading direction like a real artisan spreading ink
     this.spatula.rotation.set(0.32, dir * 0.14, -dir * 0.12);
@@ -2818,7 +3232,7 @@ export class StudioScene {
 
   setSpatulaUV(u, v) {
     this.spatula.rotation.set(0, 0, 0);
-    this.spatula.position.set((u - 0.5) * 1.25, 1.48, 1.15 + (v - 0.5) * 1.25);
+    this.spatula.position.set((u - 0.5) * 1.0, 1.48, 1.15 + (v - 0.5) * 1.0);
   }
 
   setCoaterV(normV) {
@@ -2832,7 +3246,8 @@ export class StudioScene {
     if (mode === "touch") {
       this.plateTouchHand.visible = true;
       this.plateDryer.visible = false;
-      this.plateTouchHand.position.set(lx, active ? 0.13 : 0.2, lz + 0.12);
+      this.plateTouchHand.position.set(lx + 0.06, active ? 0.085 : 0.155, lz + 0.16);
+      this.plateTouchHand.rotation.x = active ? 0.08 : -0.04;
     } else if (mode === "dryer") {
       this.plateTouchHand.visible = false;
       this.plateDryer.visible = true;
@@ -2885,9 +3300,17 @@ export class StudioScene {
   }
 
   setSprayCanUV(u, v, spraying = false) {
-    this.sprayCan.position.set((u - 0.5) * 1.28 + 0.12, 1.74, 1.15 + (v - 0.5) * 1.38 + 0.08);
+    // Platen surface local coords: width 1.0 (-0.5..0.5), depth 1.1 (1.15 ± 0.55), top y = 1.3075
+    const targetX = (u - 0.5) * 1.0;
+    const targetZ = 1.15 + (v - 0.5) * 1.1;
+    // Place can to top-right so nozzle orifice (-0.265, +0.115, -0.025) + mist ray (-0.465, -0.875, +0.135) lands directly on (targetX, 1.3075, targetZ)
+    this.sprayCan.position.set(targetX + 0.5, 1.64, targetZ - 0.044);
     this.state.sprayMistActive = spraying;
     this.sprayMistGroup.visible = spraying;
+    return {
+      u: Math.max(0, Math.min(1, u)),
+      v: Math.max(0, Math.min(1, v)),
+    };
   }
 
   setSprayMist(active) {
@@ -2902,8 +3325,9 @@ export class StudioScene {
   }
 
   setHandDryerUV(u, v, blowing = false) {
-    const lx = (u - 0.5) * 1.25;
-    const lz = 1.15 + (v - 0.5) * 1.25;
+    // Match 0.7x rotary platen sweep (0.90 x 0.96)
+    const lx = (u - 0.5) * 0.9;
+    const lz = 1.15 + (v - 0.5) * 0.96;
     if (this.handDryer) {
       this.handDryer.position.set(lx + 0.38, 1.76, lz - 0.04);
       if (this.dryerWindCone) this.dryerWindCone.visible = blowing && this.handDryer.visible;
@@ -2917,12 +3341,14 @@ export class StudioScene {
     this.dryerHeatLight.intensity = blowing ? (this.state.station === "dry_heatgun" ? 5.2 : 4.2) : 0;
   }
 
-  setHeatPressState({ garmentPlaced, closed, pressing, steam, carryProgress, leverProgress } = {}) {
+  setHeatPressState({ garmentPlaced, closed, pressing, steam, carryProgress, leverProgress, peelProgress, peelReady, peelCoolReady } = {}) {
     if (!this.heatPressState) return;
     if (garmentPlaced !== undefined) {
       const placed = Boolean(garmentPlaced);
       if (this.heatPressGarment) this.heatPressGarment.visible = placed;
-      if (this.heatPressPaper) this.heatPressPaper.visible = placed;
+      if (this.heatPressPaper) {
+        this.heatPressPaper.visible = placed && !(typeof peelProgress === "number" && peelProgress >= 0.98);
+      }
       if (this.heatPressCarryGroup) {
         const showCarry = !placed && this.state.station === "dry_heatpress";
         this.heatPressCarryGroup.visible = showCarry;
@@ -2933,6 +3359,39 @@ export class StudioScene {
       if (this.heatPressLeverGlow) {
         this.heatPressLeverGlow.visible = placed && !closed && !pressing;
       }
+    }
+    if (peelReady !== undefined) {
+      this.heatPressState.peelReady = Boolean(peelReady);
+    }
+    if (peelCoolReady !== undefined && this.heatPressPeelHandle?.userData) {
+      const { ringMat, coreMat } = this.heatPressPeelHandle.userData;
+      if (ringMat) ringMat.color.set(peelCoolReady ? 0x4ade80 : 0xfacc15);
+      if (coreMat) coreMat.color.set(peelCoolReady ? 0xbbf7d0 : 0xfef08a);
+    }
+    if (peelProgress !== undefined && this.heatPressPaper) {
+      if (typeof peelProgress === "number" && Number.isFinite(peelProgress)) {
+        const p = Math.max(0, Math.min(1, peelProgress));
+        this.heatPressState.peelProgress = p;
+        // Pull film smoothly toward the player camera (-X, +Y, +Z) from the front-left corner
+        this.heatPressPaper.visible = p < 0.98;
+        this.heatPressPaper.position.set(-p * 0.58, 1.196 + p * 0.34, 0.08 + p * 0.54);
+        this.heatPressPaper.rotation.set(-Math.PI / 2 - p * 0.38, p * 0.22, p * 0.34);
+        if (this.heatPressPaper.material) this.heatPressPaper.material.opacity = 0.38 * (1 - p * 0.7);
+        if (this.heatPressPeelHand) {
+          this.heatPressPeelHand.visible = p > 0.01 && p < 0.98;
+          this.heatPressPeelHand.position.set(-0.34 - p * 0.58, 1.21 + p * 0.36, 0.42 + p * 0.54);
+        }
+      } else {
+        this.heatPressState.peelProgress = 0;
+        this.heatPressPaper.position.set(0, 1.196, 0.08);
+        this.heatPressPaper.rotation.set(-Math.PI / 2, 0, 0);
+        if (this.heatPressPaper.material) this.heatPressPaper.material.opacity = 0.34;
+        if (this.heatPressPeelHand) this.heatPressPeelHand.visible = false;
+      }
+    }
+    if (this.heatPressPeelHandle) {
+      const pNow = this.heatPressState.peelProgress || 0;
+      this.heatPressPeelHandle.visible = Boolean(this.heatPressState.peelReady) && pNow < 0.05;
     }
     if (carryProgress !== undefined) {
       this.heatPressState.carryProgress = carryProgress;
@@ -3245,7 +3704,7 @@ export class StudioScene {
       this.state.squeegeeTiltAnim = Math.max(0, this.state.squeegeeTiltAnim - dt * 2.2);
       const wave = Math.sin(this.state.squeegeeTiltAnim * Math.PI); // 0 -> 1 -> 0
       this.squeegee.rotation.x = 0.25 + wave * 0.68;
-      this.squeegee.position.z = 0.62 + wave * 0.14;
+      this.squeegee.position.z = 0.73 + wave * 0.12;
     }
 
     // Wet rag gentle scrubbing motion (soft cloth compression & tilt)
@@ -3504,6 +3963,93 @@ export class StudioScene {
       this.showcaseDisplay.rotation.y += dt * 0.7;
     }
 
+    // Live 60cm DTF Printer + Powder Shaker & IR Curing Oven animations
+    if (this.dtfLineState) {
+      if (this.dtfLineState.nozzleSweepTimer > 0) {
+        this.dtfLineState.nozzleSweepTimer = Math.max(0, this.dtfLineState.nozzleSweepTimer - dt);
+      }
+      if (this.dtfCarriage) {
+        if (this.dtfLineState.printing || this.dtfLineState.nozzleSweepTimer > 0) {
+          this.dtfCarriage.position.x = Math.sin(t * 6.5) * 0.36;
+          this.dtfCarriage.position.y = 1.3;
+        } else if (this.dtfLineState.cleaningHead) {
+          // Park directly over the right-side Capping Station & gently pulse wiper
+          this.dtfCarriage.position.x += (0.42 - this.dtfCarriage.position.x) * Math.min(1, dt * 8);
+          this.dtfCarriage.position.y = 1.28 + Math.sin(t * 14) * 0.008;
+        } else {
+          this.dtfCarriage.position.x += (-0.28 - this.dtfCarriage.position.x) * Math.min(1, dt * 6);
+          this.dtfCarriage.position.y = 1.3;
+        }
+      }
+      if (this.dtfWhiteBottle && this.dtfWhiteBottle.visible) {
+        if (this.dtfLineState.bottleShakeTimer > 0) {
+          this.dtfLineState.bottleShakeTimer = Math.max(0, this.dtfLineState.bottleShakeTimer - dt);
+          const s = this.dtfLineState.bottleShakeTimer / 0.65;
+          this.dtfWhiteBottle.position.y = 1.56 + Math.sin(t * 36) * 0.095 * s;
+          this.dtfWhiteBottle.rotation.z = Math.sin(t * 28) * 0.48 * s;
+          this.dtfWhiteBottle.rotation.x = Math.cos(t * 24) * 0.22 * s;
+        } else {
+          this.dtfWhiteBottle.position.y += (1.56 - this.dtfWhiteBottle.position.y) * Math.min(1, dt * 10);
+          this.dtfWhiteBottle.rotation.z *= Math.max(0, 1 - dt * 10);
+          this.dtfWhiteBottle.rotation.x *= Math.max(0, 1 - dt * 10);
+        }
+      }
+      if (this.dtfPowderGroup && this.dtfPowderGroup.visible && this.dtfPowderPuffs) {
+        const isShaking = Boolean(this.dtfLineState.shaking);
+        for (const p of this.dtfPowderPuffs) {
+          const cyc = (t * (isShaking ? 3.2 : 1.7) + p.userData.phase) % 1;
+          p.position.y = 0.25 - cyc * 0.28;
+          p.position.x = p.userData.baseX + (isShaking ? Math.sin(t * 34 + p.userData.phase * 14) * 0.05 : Math.sin(t * 4 + p.userData.phase * 8) * 0.01);
+          p.position.z = (p.userData.baseZ || 0) + (isShaking ? Math.cos(t * 30 + p.userData.phase * 11) * 0.04 : 0);
+          p.material.opacity = Math.sin(cyc * Math.PI) * (isShaking ? 0.95 : 0.85);
+        }
+      }
+      if (this.dtfShakerBar) {
+        this.dtfShakerBar.position.y = 0.95 + (this.dtfLineState.shaking ? Math.sin(t * 42) * 0.018 : 0);
+      }
+      if (this.dtfShakerFilm) {
+        const vibY = this.dtfLineState.shaking ? Math.sin(t * 46) * 0.012 : 0;
+        const vibX = this.dtfLineState.shaking ? Math.cos(t * 38) * 0.008 : 0;
+        this.dtfShakerFilm.position.y = 1.032 + vibY;
+        this.dtfShakerFilm.position.x = vibX;
+        if (this.dtfPowderCoatMesh) {
+          this.dtfPowderCoatMesh.position.y = 1.038 + vibY;
+          this.dtfPowderCoatMesh.position.x = vibX;
+        }
+      }
+      if (this.dtfIrTubes) {
+        const curing = Boolean(this.dtfLineState.curing);
+        const glow = curing ? 2.2 + Math.sin(t * 7.5) * 0.45 : 0.35;
+        for (const tube of this.dtfIrTubes) {
+          if (tube.material) tube.material.emissiveIntensity = glow;
+        }
+      }
+      if (this.dtfCureLight) {
+        const targetInt = this.dtfLineState.curing ? 2.4 + Math.sin(t * 6.5) * 0.35 : 0;
+        this.dtfCureLight.intensity += (targetInt - this.dtfCureLight.intensity) * Math.min(1, dt * 8);
+      }
+      if (this.dtfCureSteamGroup && this.dtfCureSteamPuffs) {
+        this.dtfCureSteamGroup.visible = Boolean(this.dtfLineState.curing);
+        if (this.dtfCureSteamGroup.visible) {
+          for (const puff of this.dtfCureSteamPuffs) {
+            const cyc = (t * 0.75 + puff.userData.phase) % 1;
+            puff.position.y = cyc * 0.55;
+            puff.position.x = (puff.userData.offX || 0) + Math.sin(t * 2.5 + puff.userData.phase * 6) * 0.03;
+            puff.scale.setScalar(0.65 + cyc * 1.15);
+            puff.material.opacity = Math.sin(cyc * Math.PI) * 0.32;
+          }
+        }
+      }
+      if (this.dtfCoolingFans && this.dtfLineState.curing) {
+        for (const fan of this.dtfCoolingFans) {
+          fan.rotation.z += dt * 14;
+        }
+      }
+      if (this.dtfTakeUpRoll && (this.dtfLineState.curing || this.dtfLineState.printing)) {
+        this.dtfTakeUpRoll.rotation.x += dt * 1.4;
+      }
+    }
+
     // Real-time viscous ink spreading & settling animation ahead of the spatula
     if (this.inkBeadRibbonGeo && this.inkBeadRibbonMesh && this.inkBeadSegmentsGroup?.visible && this._inkTargetLevels) {
       let dirty = false;
@@ -3535,6 +4081,10 @@ export class StudioScene {
             : -0.86;
       const lerpSpeed = typeof lp === "number" ? 18 : 8;
       this.heatPressPivot.rotation.x += (targetRot - this.heatPressPivot.rotation.x) * Math.min(1, dt * lerpSpeed);
+      if (this.heatPressPeelHandle && this.heatPressPeelHandle.visible) {
+        const pulse = 1 + Math.sin(t * 6.5) * 0.16;
+        this.heatPressPeelHandle.scale.set(pulse, 1, pulse);
+      }
     }
     if (this.heatPressLeverGlow && this.heatPressLeverGlow.visible) {
       this.heatPressLeverGlow.material.opacity = 0.45 + Math.sin(t * 5.0) * 0.3;
@@ -3556,6 +4106,149 @@ export class StudioScene {
       this.rackOpenInkHighlight.children[1].position.y = 0.34 + Math.sin(t * 4.5) * 0.025;
     }
 
+    // Pulse luminous white outline & glow shell around active tutorial target object
+    if (this._tutHighlightObj && this._tutOutlineBox && this._tutGlowBox) {
+      const box = new THREE.Box3().setFromObject(this._tutHighlightObj);
+      if (!box.isEmpty()) {
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        const pad = 1.06;
+        const sx = Math.max(0.08, size.x * pad);
+        const sy = Math.max(0.08, size.y * pad);
+        const sz = Math.max(0.08, size.z * pad);
+        this._tutOutlineBox.position.copy(center);
+        this._tutOutlineBox.scale.set(sx, sy, sz);
+        this._tutGlowBox.position.copy(center);
+        this._tutGlowBox.scale.set(sx * 1.02, sy * 1.02, sz * 1.02);
+        const pulse = 0.55 + Math.sin(t * 6.0) * 0.45;
+        this._tutOutlineBox.material.opacity = 0.72 + pulse * 0.28;
+        this._tutGlowBox.material.opacity = 0.03 + pulse * 0.05;
+        this._tutOutlineBox.visible = true;
+        this._tutGlowBox.visible = true;
+      }
+    }
+
     this.renderer.render(this.scene, this.camera);
+  }
+
+  _resolveTutorialTarget(targetKey) {
+    if (!targetKey) return null;
+    const map = {
+      pc: this.pcScreenMesh,
+      screen: this.activeScreen,
+      sponge: this.expSponge,
+      plate: this.expIronPlate,
+      tank: this.expWaterTank,
+      uv_switch: this.uvSwitchGroup,
+      plate_dryer: this.plateDryer,
+      platen: this.frontPlatenMesh,
+      garment: this.garmentGroup,
+      square: this.carpenterSquare,
+      heatgun: this.heatGun,
+      hairdryer: this.handDryer,
+      flash: this.standFlashGroup,
+      conveyor: this.conveyorSwitchMeshes?.power?.mesh || this.conveyorGarment,
+      heatpress: this.heatPressGroup,
+      opp_bag: this.packOppBagGroup,
+      pack_item: this.packItemGroup,
+      hanger: this.hangerWaitingGarment || this.hangerStationGroup,
+      rack: this.dryingRack,
+      ink_jar: this.rackInkJarGroup,
+      showcase: this.showcaseGroup,
+      dtf_bottle: this.dtfWhiteBottle,
+      dtf_printer: this.dtfCarriage || this.dtfFilmSheet,
+      dtf_hopper: this.dtfHopperBody || this.dtfShakerFilm,
+      dtf_shaker: this.dtfShakerFilm || this.dtfShakerBar,
+      dtf_oven: this.dtfOvenWindow || this.dtfHmiScreen,
+    };
+    return map[targetKey] || null;
+  }
+
+  hitTestDtfObject(clientX, clientY) {
+    if (!this.renderer?.domElement || !this.camera) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+
+    const targets = [
+      { key: "bottle", obj: this.dtfWhiteBottle?.visible ? this.dtfWhiteBottle : null },
+      { key: "printer", obj: this.dtfCarriage },
+      { key: "printer", obj: this.dtfFilmSheet },
+      { key: "hopper", obj: this.dtfHopperBody },
+      { key: "shaker", obj: this.dtfShakerFilm },
+      { key: "shaker", obj: this.dtfShakerBar },
+      { key: "oven", obj: this.dtfOvenWindow },
+      { key: "oven", obj: this.dtfHmiScreen },
+      { key: "heatpress", obj: this.heatPressGroup },
+    ].filter((t) => t.obj);
+
+    let bestKey = null;
+    let bestDist = Infinity;
+    for (const t of targets) {
+      const hits = ray.intersectObject(t.obj, true);
+      if (hits.length > 0 && hits[0].distance < bestDist) {
+        bestDist = hits[0].distance;
+        bestKey = t.key;
+      }
+    }
+    return bestKey;
+  }
+
+  setTutorialHighlight(targetKey) {
+    this._tutHighlightKey = targetKey || null;
+    this._tutHighlightObj = this._resolveTutorialTarget(targetKey);
+
+    if (!this._tutHighlightObj) {
+      if (this._tutOutlineBox) this._tutOutlineBox.visible = false;
+      if (this._tutGlowBox) this._tutGlowBox.visible = false;
+      return;
+    }
+
+    if (!this._tutOutlineBox) {
+      const unitBox = new THREE.BoxGeometry(1, 1, 1);
+      const edges = new THREE.EdgesGeometry(unitBox);
+      this._tutOutlineBox = new THREE.LineSegments(
+        edges,
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthTest: false })
+      );
+      this._tutOutlineBox.renderOrder = 999;
+      this._tutGlowBox = new THREE.Mesh(
+        unitBox,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.08,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      this._tutGlowBox.renderOrder = 998;
+      this.scene.add(this._tutGlowBox, this._tutOutlineBox);
+    }
+  }
+
+  getTutorialTargetScreenPos(targetKey = this._tutHighlightKey) {
+    const obj = this._resolveTutorialTarget(targetKey);
+    if (!obj || !this.camera || !this.renderer?.domElement) return null;
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return null;
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    center.project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const x = rect.left + ((center.x + 1) / 2) * rect.width;
+    const y = rect.top + ((-center.y + 1) / 2) * rect.height;
+    return {
+      x: Math.max(48, Math.min(window.innerWidth - 48, x)),
+      y: Math.max(64, Math.min(window.innerHeight - 140, y)),
+      visible: center.z >= -1 && center.z <= 1,
+    };
   }
 }
