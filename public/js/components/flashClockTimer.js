@@ -3,6 +3,8 @@
  * Supports pointer-drag rotation around the 30-second dial and live countdown rendering.
  */
 
+import { uiIcon } from "./icons.js";
+
 const CX = 110;
 const CY = 110;
 const R_ARC = 76;
@@ -65,7 +67,7 @@ export function createFlashClockTimer(containerEl, { onSetSec }) {
   }
 
   containerEl.innerHTML = `
-    <div class="fct-title">⏱ フラッシュタイマー</div>
+    <div class="fct-title">${uiIcon("timer", 14)} フラッシュタイマー</div>
     <svg class="fct-svg" viewBox="0 0 220 220" role="slider" aria-label="フラッシュ乾燥タイマー" aria-valuemin="5" aria-valuemax="30" aria-valuenow="15">
       <circle cx="${CX}" cy="${CY}" r="102" fill="#0f172a" stroke="#475569" stroke-width="5" />
       <circle cx="${CX}" cy="${CY}" r="94" fill="#1e293b" stroke="rgba(255,255,255,0.08)" stroke-width="1.5" />
@@ -177,8 +179,8 @@ export function createFlashClockTimer(containerEl, { onSetSec }) {
       readout.setAttribute("fill", running ? "#fdba74" : "#fef08a");
     }
     if (hint) {
-      hint.textContent = running
-        ? "☀ フラッシュ乾燥中… カウントダウン中"
+      hint.innerHTML = running
+        ? `${uiIcon("sun", 13)} フラッシュ乾燥中… カウントダウン中`
         : showRec && Number.isFinite(recSec)
           ? `ドラッグで回す（緑ゾーン目安：${recSec}秒）`
           : "つまみをドラッグして秒数を設定（5〜30秒）";

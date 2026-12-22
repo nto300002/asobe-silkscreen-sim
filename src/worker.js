@@ -1009,7 +1009,21 @@ export default {
     }
 
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetResp = await env.ASSETS.fetch(request);
+      if (
+        request.method === "GET" &&
+        assetResp.status === 200 &&
+        (url.pathname.startsWith("/js/") || url.pathname.startsWith("/assets/") || url.pathname === "/styles.css")
+      ) {
+        const cachedHeaders = new Headers(assetResp.headers);
+        cachedHeaders.set("Cache-Control", "public, max-age=300, stale-while-revalidate=86400");
+        return new Response(assetResp.body, {
+          status: assetResp.status,
+          statusText: assetResp.statusText,
+          headers: cachedHeaders,
+        });
+      }
+      return assetResp;
     }
     return new Response("Not found", { status: 404 });
   },

@@ -13,7 +13,26 @@ import {
   drawDtfFullColorArtwork,
 } from "../dtfRules.js";
 import { evaluateQuote, computeQuoteAssessmentProfile } from "../orders.js";
+import { uiIcon } from "../components/icons.js";
 import { createDtfTempTimerDials } from "../components/dtfTempTimerDials.js";
+import {
+  stopAllLoopSfx,
+  playUiFlipSfx,
+  playBottleShakeSfx,
+  startDtfPrinterLoopSfx,
+  stopDtfPrinterLoopSfx,
+  playDtfHeadCleanSfx,
+  playPowderSprinkleSfx,
+  startPowderShakeLoopSfx,
+  stopPowderShakeLoopSfx,
+  startDryerLoopSfx,
+  stopDryerLoopSfx,
+  playHeatPressClampSfx,
+  playHeatPressReleaseSfx,
+  playFilmPeelSfx,
+  playPackActionSfx,
+  playHeadCapLockSfx,
+} from "../audio.js";
 
 export const DEV_STAGES_DTF = [
   { label: "1.DTF見積", step: "dtf_quote" },
@@ -50,11 +69,41 @@ function ensureDtfStyles() {
     .dtf-ng-pill { font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:999px; background:rgba(30,41,59,0.9); border:1px solid rgba(148,163,184,0.3); color:#fde68a; }
     .dtf-float-preview { position:fixed; right:16px; top:var(--topbar-offset, 104px); z-index:38; width:218px; background:rgba(15,23,42,0.93); backdrop-filter:blur(8px); border:1.5px solid rgba(56,189,248,0.5); border-radius:14px; padding:10px; box-shadow:0 14px 40px rgba(0,0,0,0.65); display:flex; flex-direction:column; align-items:center; gap:6px; color:#f8fafc; pointer-events:none; }
     .dtf-float-preview.hidden { display:none !important; }
+    .dtf-rip-pc-backdrop { position:fixed; inset:0; z-index:92; background:rgba(4,8,18,0.74); backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:16px; }
+    .dtf-rip-pc-backdrop.hidden { display:none !important; }
+    .dtf-rip-pc-win { width:min(840px, 95vw); max-height:90vh; background:#0f172a; border:1px solid rgba(148,163,184,0.35); border-radius:14px; overflow:hidden; box-shadow:0 28px 80px rgba(0,0,0,0.78), 0 0 0 1px rgba(168,85,247,0.28); display:flex; flex-direction:column; color:#f8fafc; }
+    .dtf-rip-pc-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; background:#1e293b; border-bottom:1px solid rgba(148,163,184,0.22); }
+    .dtf-rip-pc-lights { display:inline-flex; align-items:center; gap:6px; }
+    .dtf-rip-pc-dot { width:11px; height:11px; border-radius:50%; display:inline-block; }
+    .dtf-rip-pc-title { font-size:12.5px; font-weight:800; color:#e2e8f0; letter-spacing:0.02em; }
+    .dtf-rip-pc-body { display:grid; grid-template-columns:1fr 270px; gap:0; overflow-y:auto; }
+    @media (max-width: 760px) { .dtf-rip-pc-body { grid-template-columns:1fr; } }
+    .dtf-rip-pc-canvas-area { padding:18px; background:radial-gradient(circle at center, rgba(30,41,59,0.5), rgba(2,6,23,0.92)); display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; align-items:center; }
+    .dtf-rip-pc-frame { background:rgba(15,23,42,0.88); border:1px solid rgba(148,163,184,0.25); border-radius:12px; padding:12px; display:flex; flex-direction:column; align-items:center; gap:8px; }
+    .dtf-rip-pc-frame-lbl { font-size:11.5px; font-weight:800; color:#cbd5e1; text-align:center; }
+    .dtf-rip-pc-frame canvas { width:100%; max-width:210px; height:auto; border-radius:8px; border:1px solid rgba(255,255,255,0.14); background:#020617; }
+    .dtf-rip-pc-sidebar { padding:16px; background:#131c31; border-left:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:12px; }
+    .dtf-rip-pc-sec { display:flex; flex-direction:column; gap:6px; padding:10px; border-radius:10px; background:rgba(15,23,42,0.72); border:1px solid rgba(148,163,184,0.18); }
+    .dtf-rip-pc-sec-title { font-size:11px; font-weight:800; color:#94a3b8; letter-spacing:0.04em; text-transform:uppercase; }
+    .dtf-rip-white-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px; }
+    .dtf-rip-white-btn { padding:6px 4px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background:rgba(30,41,59,0.8); color:#cbd5e1; font-size:11.5px; font-weight:800; cursor:pointer; }
+    .dtf-rip-white-btn.active { background:linear-gradient(135deg, #7c3aed, #38bdf8); border-color:#e9d5ff; color:#ffffff; }
+    .dtf-rip-pc-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; background:#0b1220; border-top:1px solid rgba(148,163,184,0.2); font-size:11.5px; color:#94a3b8; }
   `;
   document.head.appendChild(style);
 }
 
-export function createDtfTestController({ game, studio, showTitleOverlay, setGuideHidden, onStepChange, onOpenCraftGuide }) {
+export function createDtfTestController({
+  game,
+  studio,
+  showTitleOverlay,
+  setGuideHidden,
+  playStepClearEffect,
+  playReadyPing,
+  renderUnifiedQuoteStage,
+  onStepChange,
+  onOpenCraftGuide,
+}) {
   ensureDtfStyles();
 
   let state = null;
@@ -63,6 +112,8 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
   let printAnimTimerId = null;
   let noGuideHudEl = null;
   let floatPreviewEl = null;
+  let ripPcModalEl = null;
+  let ripPcKeyHandler = null;
   let panelClassObserver = null;
   let canvasPointerDownHandler = null;
   let canvasPointerMoveHandler = null;
@@ -80,7 +131,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         const ngPill = document.getElementById("dtf-ng-cure-pill");
         if (pVal) pVal.textContent = `${val}℃`;
         if (pInp) pInp.value = String(val);
-        if (ngPill) ngPill.textContent = `🌡 ${state.cureTemp}℃ / ⏱ ${state.cureSec}秒`;
+        if (ngPill) ngPill.innerHTML = `${uiIcon("thermometer", 13)} ${state.cureTemp}℃ / ${uiIcon("timer", 13)} ${state.cureSec}秒`;
         studio?.setDtfLineState?.({ cureTemp: state.cureTemp, cureSec: state.cureSec });
       } else if (state.step === "dtf_press" && !state.mainPressed) {
         state.pressTemp = val;
@@ -89,7 +140,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         const ngPill = document.getElementById("dtf-ng-press-pill");
         if (pVal) pVal.textContent = `${val}℃`;
         if (pInp) pInp.value = String(val);
-        if (ngPill) ngPill.textContent = `🌡 ${state.pressTemp}℃ / ⏱ ${state.pressSec}秒`;
+        if (ngPill) ngPill.innerHTML = `${uiIcon("thermometer", 13)} ${state.pressTemp}℃ / ${uiIcon("timer", 13)} ${state.pressSec}秒`;
       }
     },
     onSecChange(val) {
@@ -101,7 +152,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         const ngPill = document.getElementById("dtf-ng-cure-pill");
         if (pVal) pVal.textContent = `${val}秒`;
         if (pInp) pInp.value = String(val);
-        if (ngPill) ngPill.textContent = `🌡 ${state.cureTemp}℃ / ⏱ ${state.cureSec}秒`;
+        if (ngPill) ngPill.innerHTML = `${uiIcon("thermometer", 13)} ${state.cureTemp}℃ / ${uiIcon("timer", 13)} ${state.cureSec}秒`;
         studio?.setDtfLineState?.({ cureTemp: state.cureTemp, cureSec: state.cureSec });
       } else if (state.step === "dtf_press" && !state.mainPressed) {
         state.pressSec = val;
@@ -110,7 +161,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         const ngPill = document.getElementById("dtf-ng-press-pill");
         if (pVal) pVal.textContent = `${val}秒`;
         if (pInp) pInp.value = String(val);
-        if (ngPill) ngPill.textContent = `🌡 ${state.pressTemp}℃ / ⏱ ${state.pressSec}秒`;
+        if (ngPill) ngPill.innerHTML = `${uiIcon("thermometer", 13)} ${state.pressTemp}℃ / ${uiIcon("timer", 13)} ${state.pressSec}秒`;
       }
     },
     onOutsideDismiss() {
@@ -239,6 +290,8 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
           return;
         }
         if (state.mainPressed && !state.peeled) {
+          // Only respond when clicking directly on the glowing peel circle handle!
+          if (!studio?.raycastHeatPressPeelHandle?.(e.clientX, e.clientY)) return;
           e.preventDefault();
           e.stopPropagation();
           pressDrag = { mode: "peel", startX: e.clientX, startY: e.clientY, pointerId: e.pointerId, progress: 0 };
@@ -310,6 +363,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
           const p = Math.max(0, Math.min(1, pullDist / 88));
           pressDrag.progress = p;
           studio?.setHeatPressState?.({ peelProgress: Math.max(0.03, p) });
+          playFilmPeelSfx(0.4 + p * 0.8);
           if (statusEl) {
             statusEl.textContent = `✋ フィルムを手前へ引いて剥がす… ${Math.round(p * 100)}%`;
           }
@@ -328,7 +382,11 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         return;
       }
       if (state.step === "dtf_press") {
-        dom.style.cursor = !state.peeled || !state.secondPressDone ? "grab" : "";
+        if (state.mainPressed && !state.peeled) {
+          dom.style.cursor = studio?.raycastHeatPressPeelHandle?.(e.clientX, e.clientY) ? "grab" : "";
+        } else {
+          dom.style.cursor = !state.mainPressed || !state.secondPressDone ? "grab" : "";
+        }
         return;
       }
       const hit = studio?.hitTestDtfObject?.(e.clientX, e.clientY);
@@ -365,8 +423,15 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     if (!outlineKeyHandler && typeof window !== "undefined") {
       outlineKeyHandler = (e) => {
         if (!state || game.order?.printMethod !== "dtf") return;
+        const titleOverlay = document.getElementById("title-overlay");
+        if (titleOverlay && !titleOverlay.classList.contains("hidden")) return;
         const tag = e.target?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        const inputType = String(e.target?.type || "").toLowerCase();
+        const isTextEntry =
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          (tag === "INPUT" && !["range", "checkbox", "radio", "button", "submit"].includes(inputType));
+        if (isTextEntry) return;
         if (e.key === "o" || e.key === "O") {
           e.preventDefault();
           if (state.step === "dtf_press") {
@@ -376,6 +441,45 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
           }
           studio?.setTutorialHighlight?.(getActiveDtf3dTargetKey());
           renderDtfNoGuideHud();
+          return;
+        }
+        if (e.key === "Enter" && !e.repeat) {
+          // Let open StudioMail or StudioRIP Pro modals handle their own Enter key
+          const pcQuote = document.getElementById("pc-quote-modal");
+          if (pcQuote && !pcQuote.classList.contains("hidden")) return;
+          if (ripPcModalEl && !ripPcModalEl.classList.contains("hidden")) return;
+          e.preventDefault();
+          const step = state.step;
+          if (step === "dtf_quote") {
+            triggerPanelBtn("btn-open-pc-quote");
+          } else if (step === "dtf_rip") {
+            openRipPcModal();
+          } else if (step === "dtf_print") {
+            if (state.whiteStirPct < 100) triggerPanelBtn("dtf-btn-stir");
+            else if (!state.nozzleChecked && !state.nozzleRunning) triggerPanelBtn("dtf-btn-nozzle");
+            else if (state.nozzleClogged) triggerPanelBtn("dtf-btn-clean");
+            else if (!state.printRunning) triggerPanelBtn("dtf-btn-run-print");
+          } else if (step === "dtf_powder") {
+            if (state.powderPct < 100) triggerPanelBtn("dtf-btn-scatter");
+            else if (!state.shakeCleaned) triggerPanelBtn("dtf-btn-shake");
+            else triggerPanelBtn("dtf-to-cure");
+          } else if (step === "dtf_cure") {
+            triggerPanelBtn("dtf-btn-cure");
+          } else if (step === "dtf_press") {
+            if (!state.preheated) triggerPanelBtn("dtf-btn-preheat");
+            else if (!state.mainPressed) triggerPanelBtn("dtf-btn-main-press");
+            else if (!state.peeled) triggerPanelBtn("dtf-btn-peel");
+            else completeDtfPressToPack();
+          } else if (step === "dtf_pack") {
+            const pk = state.packState;
+            const packDone = pk && (pk.mode === "hanger" ? pk.hungCount >= 2 : Boolean(pk.taped));
+            if (packDone) triggerPanelBtn("dtf-pack-to-maint");
+            else advanceDtfPackAction();
+          } else if (step === "dtf_maint") {
+            if (!state.powderRecovered) triggerPanelBtn("dtf-m-recover");
+            else if (!state.headCapped && !state.cappingRunning) triggerPanelBtn("dtf-m-cap");
+            else if (state.headCapped) triggerPanelBtn("dtf-maint-to-result");
+          }
         }
       };
       window.addEventListener("keydown", outlineKeyHandler);
@@ -423,6 +527,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
   function hideNoGuideHud() {
     if (noGuideHudEl) noGuideHudEl.classList.add("hidden");
     if (floatPreviewEl) floatPreviewEl.classList.add("hidden");
+    closeRipPcModal();
     centerDials.hide();
   }
 
@@ -474,6 +579,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     artTmp.height = artSz;
     drawDtfFullColorArtwork(artTmp.getContext("2d"), o.designId, artSz, {
       mirrored: state.detectedSymmetric || Boolean(state.initiallyFlipped) === Boolean(state.mirrorOn),
+      flippedY: Boolean(state.initiallyFlippedY) !== Boolean(state.flipYOn),
     });
     pctx.drawImage(artTmp, ax, ay);
 
@@ -590,6 +696,259 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     if (btn && !btn.disabled) btn.click();
   }
 
+  function ensureRipPcModal() {
+    if (typeof document === "undefined" || !document.body) return null;
+    if (!ripPcModalEl) {
+      ripPcModalEl = document.getElementById("dtf-rip-pc-modal");
+      if (!ripPcModalEl) {
+        ripPcModalEl = document.createElement("div");
+        ripPcModalEl.id = "dtf-rip-pc-modal";
+        ripPcModalEl.className = "dtf-rip-pc-backdrop hidden";
+        ripPcModalEl.setAttribute("role", "dialog");
+        ripPcModalEl.setAttribute("aria-modal", "true");
+        ripPcModalEl.addEventListener("click", (ev) => {
+          if (ev.target === ripPcModalEl) closeRipPcModal();
+        });
+        document.body.appendChild(ripPcModalEl);
+      }
+    }
+    return ripPcModalEl;
+  }
+
+  function closeRipPcModal() {
+    if (ripPcKeyHandler && typeof window !== "undefined") {
+      window.removeEventListener("keydown", ripPcKeyHandler);
+      ripPcKeyHandler = null;
+    }
+    if (ripPcModalEl) ripPcModalEl.classList.add("hidden");
+  }
+
+  function advanceDtfStepWithEffect(label, nextStep) {
+    if (typeof playStepClearEffect === "function") {
+      playStepClearEffect(label, () => goToDtfStep(nextStep));
+    } else {
+      goToDtfStep(nextStep);
+    }
+  }
+
+  function commitDtfRip() {
+    if (!state || !state.order) return;
+    const o = state.order;
+    closeRipPcModal();
+    state.ripEval = evaluateDtfRipSettings({
+      mirrorOn: state.mirrorOn,
+      initiallyFlipped: state.initiallyFlipped,
+      flipYOn: state.flipYOn,
+      initiallyFlippedY: state.initiallyFlippedY,
+      whiteUnderbase: state.whiteUnderbase,
+      chokeOn: state.chokeOn,
+      symmetricChecked: state.symmetricChecked,
+      isDesignSymmetric: state.detectedSymmetric,
+      order: o,
+    });
+    advanceDtfStepWithEffect("印刷データ検品完了！", "dtf_print");
+  }
+
+  function drawRipPcModalContent() {
+    const modal = ensureRipPcModal();
+    if (!modal || !state || state.step !== "dtf_rip") return;
+    const o = state.order;
+    const spec = o.dtfSpec;
+    const recWhite = Number(spec?.recommendedWhite ?? 70);
+    const isCurrentlyFlipped = Boolean(state.initiallyFlipped) !== Boolean(state.mirrorOn);
+    const isCurrentlyFlippedY = Boolean(state.initiallyFlippedY) !== Boolean(state.flipYOn);
+
+    modal.innerHTML = `
+      <div class="dtf-rip-pc-win">
+        <div class="dtf-rip-pc-bar">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="dtf-rip-pc-lights" aria-hidden="true">
+              <span class="dtf-rip-pc-dot" style="background:#ef4444;"></span>
+              <span class="dtf-rip-pc-dot" style="background:#f59e0b;"></span>
+              <span class="dtf-rip-pc-dot" style="background:#22c55e;"></span>
+            </span>
+            <span class="dtf-rip-pc-title">StudioRIP Pro — 印刷データ検品（${o.title}）</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="craft-info-btn is-dtf" id="dtf-rip-pc-help" type="button" style="padding:4px 10px;font-size:11px;">HELP</button>
+            <button class="btn btn-ghost btn-sm" id="dtf-rip-pc-close" type="button">✕ 閉じる</button>
+          </div>
+        </div>
+
+        <div class="dtf-rip-pc-body">
+          <div class="dtf-rip-pc-canvas-area">
+            <div class="dtf-rip-pc-frame">
+              <div class="dtf-rip-pc-frame-lbl">原本（お客様の完成イメージ）</div>
+              <canvas id="dtf-rip-pc-orig" width="210" height="210"></canvas>
+            </div>
+            <div class="dtf-rip-pc-frame">
+              <div class="dtf-rip-pc-frame-lbl">印刷データ（左右:${state.mirrorOn ? "反転" : "標準"} / 上下:${state.flipYOn ? "反転" : "標準"} / 白:${state.whiteUnderbase}%）</div>
+              <canvas id="dtf-rip-pc-print" width="210" height="210"></canvas>
+            </div>
+          </div>
+
+          <div class="dtf-rip-pc-sidebar">
+            <div class="dtf-rip-pc-sec">
+              <div class="dtf-rip-pc-sec-title">出力対象ボディ</div>
+              <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;">
+                <span style="width:16px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,0.45);background:${o.garmentColor || "#f8fafc"};display:inline-block;"></span>
+                <span>${o.garmentLabel}</span>
+              </div>
+            </div>
+
+            <div class="dtf-rip-pc-sec">
+              <div class="dtf-rip-pc-sec-title">1. 向き・対称チェック</div>
+              <button class="btn ${state.mirrorOn ? "btn-ok" : "btn-ghost"} btn-full" id="dtf-rip-pc-mirror" type="button">
+                ⇄ 左右反転する: ${state.mirrorOn ? "ON" : "OFF"}
+              </button>
+              <button class="btn ${state.flipYOn ? "btn-ok" : "btn-ghost"} btn-full" id="dtf-rip-pc-flipy" type="button">
+                ⇅ 上下反転する: ${state.flipYOn ? "ON" : "OFF"}
+              </button>
+              <button class="btn ${state.symmetricChecked ? "btn-ok" : "btn-ghost"} btn-full" id="dtf-rip-pc-sym" type="button">
+                🪞 左右対称デザイン: ${state.symmetricChecked ? "ON" : "OFF"}
+              </button>
+            </div>
+
+            <div class="dtf-rip-pc-sec">
+              <div class="dtf-rip-pc-sec-title">2. 白インク下地濃度</div>
+              <div class="dtf-rip-white-grid">
+                ${[0, 40, 70, 100]
+                  .map(
+                    (w) =>
+                      `<button class="dtf-rip-white-btn ${Number(state.whiteUnderbase) === w ? "active" : ""}" data-white="${w}" type="button">${w}%</button>`
+                  )
+                  .join("")}
+              </div>
+            </div>
+
+            <button class="btn btn-primary btn-full" id="dtf-rip-pc-commit" type="button" style="margin-top:auto;">
+              🖨 確認完了！STEP 3 出力へ (Enter)
+            </button>
+          </div>
+        </div>
+
+        <div class="dtf-rip-pc-foot">
+          <span>原本と印刷データを見比べて、左右・上下が逆になっていないか＆十分な白下地かを確認してください</span>
+          <span>CMYK + W • 1440dpi</span>
+        </div>
+      </div>
+    `;
+
+    const origCan = modal.querySelector("#dtf-rip-pc-orig");
+    const printCan = modal.querySelector("#dtf-rip-pc-print");
+    if (origCan?.getContext) {
+      drawDtfFullColorArtwork(origCan.getContext("2d"), o.designId, 210, { mirrored: true, flippedY: false });
+      const symRes = detectCanvasHorizontalSymmetry(origCan);
+      state.detectedSymmetric = Boolean(o.isSymmetric || symRes.isSymmetric);
+    }
+    if (printCan?.getContext) {
+      const pctx = printCan.getContext("2d");
+      drawDtfFullColorArtwork(pctx, o.designId, 210, { mirrored: !isCurrentlyFlipped, flippedY: isCurrentlyFlippedY });
+      if (Number(state.whiteUnderbase) < recWhite) {
+        pctx.fillStyle = "rgba(15, 23, 42, 0.42)";
+        pctx.fillRect(0, 0, 210, 210);
+      }
+    }
+
+    modal.querySelector("#dtf-rip-pc-close")?.addEventListener("click", closeRipPcModal);
+    modal.querySelector("#dtf-rip-pc-help")?.addEventListener("click", () => onOpenCraftGuide?.("dtf", "dtf_rip"));
+    modal.querySelector("#dtf-rip-pc-mirror")?.addEventListener("click", () => {
+      state.mirrorOn = !state.mirrorOn;
+      drawRipPcModalContent();
+      renderDtfRipPanelOnly();
+    });
+    modal.querySelector("#dtf-rip-pc-flipy")?.addEventListener("click", () => {
+      state.flipYOn = !state.flipYOn;
+      drawRipPcModalContent();
+      renderDtfRipPanelOnly();
+    });
+    modal.querySelector("#dtf-rip-pc-sym")?.addEventListener("click", () => {
+      state.symmetricChecked = !state.symmetricChecked;
+      drawRipPcModalContent();
+      renderDtfRipPanelOnly();
+    });
+    modal.querySelectorAll("[data-white]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.whiteUnderbase = Number(btn.dataset.white);
+        drawRipPcModalContent();
+        renderDtfRipPanelOnly();
+      });
+    });
+    modal.querySelector("#dtf-rip-pc-commit")?.addEventListener("click", commitDtfRip);
+  }
+
+  function openRipPcModal() {
+    if (!state || state.step !== "dtf_rip") return;
+    const modal = ensureRipPcModal();
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    drawRipPcModalContent();
+    if (ripPcKeyHandler && typeof window !== "undefined") {
+      window.removeEventListener("keydown", ripPcKeyHandler);
+    }
+    if (typeof window !== "undefined") {
+      ripPcKeyHandler = (e) => {
+        if (!ripPcModalEl || ripPcModalEl.classList.contains("hidden")) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeRipPcModal();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          commitDtfRip();
+        }
+      };
+      window.addEventListener("keydown", ripPcKeyHandler);
+    }
+  }
+
+  function drawDtfRipMonitorPreview() {
+    if (!state || !state.order || typeof document === "undefined") return;
+    const o = state.order;
+    const mon = document.createElement("canvas");
+    mon.width = 512;
+    mon.height = 512;
+    const ctx = mon.getContext?.("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = "#3b0764";
+    ctx.fillRect(0, 0, 512, 62);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 22px 'Noto Sans JP', sans-serif";
+    ctx.fillText("StudioRIP Pro — 印刷データ検品", 20, 40, 472);
+
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#a855f7";
+    ctx.lineWidth = 4;
+    ctx.fillRect(24, 84, 464, 268);
+    ctx.strokeRect(24, 84, 464, 268);
+
+    ctx.fillStyle = "#e9d5ff";
+    ctx.font = "bold 18px 'Noto Sans JP', sans-serif";
+    ctx.fillText(`対象: ${o.title}`, 42, 122, 428);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "16px 'Noto Sans JP', sans-serif";
+    ctx.fillText(`ボディ: ${o.garmentLabel}`, 42, 154, 428);
+    ctx.fillText("原本と印刷データの向き・対称・白下地を確認", 42, 188, 428);
+
+    // Mini artwork thumbnail inside the 3D PC screen
+    const thumb = document.createElement("canvas");
+    thumb.width = 128;
+    thumb.height = 128;
+    if (thumb.getContext) {
+      drawDtfFullColorArtwork(thumb.getContext("2d"), o.designId, 128, { mirrored: true });
+      ctx.drawImage(thumb, 192, 206, 128, 128);
+    }
+
+    ctx.fillStyle = "#7c3aed";
+    ctx.fillRect(68, 376, 376, 68);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 22px 'Noto Sans JP', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("PC画面をクリックして検品を開く", 256, 418, 356);
+    studio?.updateFilmCanvas?.(mon, true);
+  }
+
   function renderDtfNoGuideHud() {
     const hud = ensureNoGuideHud();
     if (!hud) return;
@@ -603,7 +962,10 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       hud.classList.add("hidden");
       centerDials.hide();
       renderFloatingInternalPreview(false);
-      if (!isDtfActive) studio?.setTutorialHighlight?.(null);
+      if (!isDtfActive) {
+        closeRipPcModal();
+        studio?.setTutorialHighlight?.(null);
+      }
       return;
     }
 
@@ -662,21 +1024,14 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     let actionsHtml = "";
 
     if (step === "dtf_quote") {
-      const total = state.unitPrice * o.quantity;
-      guideText = "💬 製版代¥0！1枚あたり単価を調整してDTF見積もりを送信しよう";
+      guideText = `${uiIcon("mail", 14)} 3Dデスク上のPC画面をクリックして、メール確認＆DTF見積書（製版代¥0）を作成しよう`;
       actionsHtml = `
-        <button class="btn btn-ghost btn-sm" data-ng="q-minus" type="button">-¥100</button>
-        <span class="dtf-ng-pill">単価 ¥${state.unitPrice.toLocaleString()} / 合計 ¥${total.toLocaleString()}</span>
-        <button class="btn btn-ghost btn-sm" data-ng="q-plus" type="button">+¥100</button>
-        <button class="btn btn-primary btn-sm" data-ng="click:dtf-q-submit" type="button">📩 見積もり送信</button>
+        <button class="btn btn-primary btn-sm" data-ng="click:btn-open-pc-quote" type="button">${uiIcon("mail", 15)} PCでメール＆見積書を開く</button>
       `;
     } else if (step === "dtf_rip") {
-      guideText = "🔍 原本と印刷データを見比べて、向き（反転）・左右対称・白下地を確認しよう";
+      guideText = "🖥 3Dデスク上のPC画面をクリックして、StudioRIP Pro で印刷データを検品しよう";
       actionsHtml = `
-        <button class="btn ${state.mirrorOn ? "btn-ok" : "btn-ghost"} btn-sm" data-ng="rip-mirror" type="button">🔄 左右反転: ${state.mirrorOn ? "ON" : "OFF"}</button>
-        <button class="btn ${state.symmetricChecked ? "btn-ok" : "btn-ghost"} btn-sm" data-ng="rip-sym" type="button">🪞 左右対称: ${state.symmetricChecked ? "ON" : "OFF"}</button>
-        <button class="btn btn-ghost btn-sm" data-ng="rip-white" type="button">🎨 白下地: ${state.whiteUnderbase}%</button>
-        <button class="btn btn-primary btn-sm" data-ng="click:dtf-rip-commit" type="button">🖨 確認完了・出力へ</button>
+        <button class="btn btn-primary btn-sm" data-ng="open-rip-pc" type="button">🖥 PCでデータ検品を開く</button>
       `;
     } else if (step === "dtf_print") {
       const stirred = state.whiteStirPct >= 100;
@@ -721,16 +1076,21 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       const coated = state.powderPct >= 100;
       if (!coated) {
         guideText = isArtisan
-          ? "❄ 光っているパウダーホッパー／フィルムをクリックして粉を散布しよう！"
-          : `❄ ホッパー／フィルムをクリックしてパウダーを100%まで散布しよう！（現在 ${state.powderPct}%）`;
+          ? `${uiIcon("snowflake", 14)} 光っているパウダーホッパー／フィルムをクリックして粉を散布しよう！`
+          : `${uiIcon("snowflake", 14)} ホッパー／フィルムをクリックしてパウダーを100%まで散布しよう！（現在 ${state.powderPct}%）`;
         actionsHtml = `
-          <span class="dtf-ng-pill">👆 3Dホッパーをクリック</span>
-          <button class="btn btn-ghost btn-sm" data-ng="click:dtf-btn-scatter" type="button">❄ 散布 (+25%)</button>
+          <span class="dtf-ng-pill">3Dホッパーをクリック</span>
+          <button class="btn btn-ghost btn-sm" data-ng="click:dtf-btn-scatter" type="button">${uiIcon("snowflake", 14)} 散布 (+25%)</button>
+        `;
+      } else if (state.shakeRunning) {
+        guideText = "👋 シェイカー作動中！余白の余分な粉を振動で落としています…";
+        actionsHtml = `
+          <span class="dtf-ng-pill" id="dtf-ng-shake-prog">👋 シェイク中 ${state.shakeProgress || 0}%</span>
         `;
       } else if (!state.shakeCleaned) {
         guideText = "👋 フィルム／振動バーをクリックして余白の余分な粉をシェイクで落とそう！";
         actionsHtml = `
-          <button class="btn btn-primary btn-sm" data-ng="click:dtf-btn-shake" type="button">👋 シェイクして粉を落とす</button>
+          <button class="btn btn-primary btn-sm" data-ng="click:dtf-btn-shake" type="button">👋 シェイクして粉を落とす (5秒)</button>
           <button class="btn btn-ghost btn-sm" data-ng="click:dtf-to-cure" type="button">🔥 キュア乾燥へ</button>
         `;
       } else {
@@ -744,7 +1104,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       actionsHtml = state.cured
         ? `<button class="btn btn-primary btn-sm" data-ng="click:dtf-btn-cure" type="button">➡ STEP 6 プレス＆ピールへ</button>`
         : `
-          <span class="dtf-ng-pill" id="dtf-ng-cure-pill">🌡 ${state.cureTemp}℃ / ⏱ ${state.cureSec}秒</span>
+          <span class="dtf-ng-pill" id="dtf-ng-cure-pill">${uiIcon("thermometer", 13)} ${state.cureTemp}℃ / ${uiIcon("timer", 13)} ${state.cureSec}秒</span>
           <button class="btn btn-primary btn-sm" data-ng="click:dtf-btn-cure" type="button">🔥 キュア加熱を実行</button>
         `;
     } else if (step === "dtf_press") {
@@ -756,18 +1116,15 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
           <button class="btn ${state.preheated ? "btn-ok" : "btn-ghost"} btn-sm" data-ng="click:dtf-btn-preheat" type="button">${state.preheated ? "✓ 予熱済" : "🔥 予熱(3秒)"}</button>
           ${
             state.pressDialsCollapsed
-              ? `<button class="btn btn-uv btn-sm" data-ng="press-dials-open" type="button">⚙ ヒートプレス設定を開く (${state.pressTemp}℃ / ${state.pressSec}秒)</button>`
-              : `<span class="dtf-ng-pill" id="dtf-ng-press-pill">🌡 ${state.pressTemp}℃ / ⏱ ${state.pressSec}秒</span>`
+              ? `<button class="btn btn-uv btn-sm" data-ng="press-dials-open" type="button">${uiIcon("settings", 14)} ヒートプレス設定を開く (${state.pressTemp}℃ / ${state.pressSec}秒)</button>`
+              : `<span class="dtf-ng-pill" id="dtf-ng-press-pill">${uiIcon("thermometer", 13)} ${state.pressTemp}℃ / ${uiIcon("timer", 13)} ${state.pressSec}秒</span>`
           }
           <span class="dtf-ng-pill" id="dtf-ng-drag-status" style="color:#7dd3fc;">⬇ 持ち手を下へドラッグして圧着</span>
         `;
       } else if (!state.peeled) {
-        const ngCoolReady = state.surfaceTemp <= 45;
-        guideText = "❄ 45℃以下まで冷却 → フィルム手前の光る丸を手前（下方向）へドラッグして剥がそう！";
+        guideText = "✋ フィルム手前の光る丸を手前（下方向）へドラッグして剥がそう！";
         actionsHtml = `
-          <span class="dtf-ng-pill" id="dtf-ng-temp" style="color:${ngCoolReady ? "#86efac" : "#fca5a5"};">表面 ${Math.round(state.surfaceTemp)}℃</span>
-          <button class="btn ${state.fanOn ? "btn-ok" : !ngCoolReady ? "btn-primary" : "btn-ghost"} btn-sm" data-ng="click:dtf-btn-fan" type="button">🌀 冷却ファン ${state.fanOn ? "ON" : "OFF"}</button>
-          <span class="dtf-ng-pill" id="dtf-ng-drag-status" style="color:${ngCoolReady ? "#86efac" : "#cbd5e1"};">${ngCoolReady ? "✋ 光る丸を手前へ引いて剥がす (OK!)" : "✋ 冷却後、光る丸を手前へ引く"}</span>
+          <span class="dtf-ng-pill" id="dtf-ng-drag-status" style="color:#86efac;">✋ 光る丸を手前へ引いて剥がす</span>
         `;
       } else {
         guideText = spec.secondPressRecommended
@@ -796,7 +1153,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         guideText = "📦 袋詰めした納品物を右の段ボール口へ向かってドラッグしてしまおう！";
         actionsHtml = `
           <span class="dtf-ng-pill" id="dtf-ng-drag-status" style="color:#7dd3fc;">📦 右の段ボール口へドラッグしてしまう</span>
-          <button class="btn btn-ghost btn-sm" data-ng="pack-next" type="button">④ ボタンでしまう</button>
+          <button class="btn btn-ghost btn-sm" data-ng="pack-next" type="button">④ 段ボールにしまう</button>
         `;
       } else {
         const nextLabel = !pk.bagOpened
@@ -812,11 +1169,11 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     } else if (step === "dtf_maint") {
       if (!state.powderRecovered) {
         guideText = isArtisan
-          ? "❄ 光っているシェイカーをクリックして余剰パウダーを回収しよう"
-          : `❄ シェイカーをクリックして余剰パウダーを回収しよう（現在 ${state.powderRecoverPct}%）`;
-        actionsHtml = `<button class="btn btn-primary btn-sm" data-ng="click:dtf-m-recover" type="button">❄ 余剰パウダー回収 (+25%)</button>`;
+          ? `${uiIcon("snowflake", 14)} 光っているシェイカーをクリックして余剰パウダーを回収しよう`
+          : `${uiIcon("snowflake", 14)} シェイカーをクリックして余剰パウダーを回収しよう（現在 ${state.powderRecoverPct}%）`;
+        actionsHtml = `<button class="btn btn-primary btn-sm" data-ng="click:dtf-m-recover" type="button">${uiIcon("snowflake", 14)} 余剰パウダー回収 (+25%)</button>`;
       } else if (state.cappingRunning) {
-        guideText = `🔒 プリントヘッドをキャッピングステーションへ格納保護中… ${Math.round(state.cappingProgress || 0)}%`;
+        guideText = `<span id="dtf-ng-cap-head">🔒 プリントヘッドをキャッピングステーションへ格納保護中… ${Math.round(state.cappingProgress || 0)}%</span>`;
         actionsHtml = `<span class="dtf-ng-pill" id="dtf-ng-cap-prog">🔒 キャッピング中 ${Math.round(state.cappingProgress || 0)}%</span>`;
       } else if (!state.headCapped) {
         guideText = "🔒 パウダー回収完了！プリンターをクリックしてヘッドをキャッピング保護しよう";
@@ -837,7 +1194,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     hud.innerHTML = `
       <div class="dtf-ng-head">
         <span>${guideText}</span>
-        <span style="font-size:10.5px;color:#94a3b8;white-space:nowrap;">O: 白枠${outlineShown ? "非表示" : "表示"} • H: 詳細ガイド</span>
+        <span style="font-size:10.5px;color:#94a3b8;white-space:nowrap;">Enter: 次へ • O: 白枠${outlineShown ? "非表示" : "表示"} • H: 詳細ガイド</span>
       </div>
       <div class="dtf-ng-actions">${actionsHtml}</div>
     `;
@@ -850,15 +1207,9 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
           triggerPanelBtn(act.slice(6));
           return;
         }
-        if (act === "q-minus") { state.unitPrice = Math.max(500, state.unitPrice - 100); renderDtfQuote(); }
-        else if (act === "q-plus") { state.unitPrice = Math.min(9000, state.unitPrice + 100); renderDtfQuote(); }
-        else if (act === "rip-mirror") { state.mirrorOn = !state.mirrorOn; renderDtfRip(); }
-        else if (act === "rip-sym") { state.symmetricChecked = !state.symmetricChecked; renderDtfRip(); }
-        else if (act === "rip-white") {
-          state.whiteUnderbase = state.whiteUnderbase === 0 ? 70 : state.whiteUnderbase === 70 ? 100 : 0;
-          renderDtfRip();
-        }
-        else if (act === "pack-next") { advanceDtfPackAction(); }
+        if (act === "open-rip-pc") {
+          openRipPcModal();
+        } else if (act === "pack-next") { advanceDtfPackAction(); }
         else if (act === "press-dials-open") {
           state.pressDialsCollapsed = false;
           renderDtfNoGuideHud();
@@ -911,6 +1262,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         if (tctx) {
           drawDtfFullColorArtwork(tctx, o.designId, drawSz, {
             mirrored: state.detectedSymmetric || Boolean(state.initiallyFlipped) === Boolean(state.mirrorOn),
+      flippedY: Boolean(state.initiallyFlippedY) !== Boolean(state.flipYOn),
             bleed,
             tear,
             nozzleStreaks,
@@ -927,16 +1279,58 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       clearInterval(printAnimTimerId);
       printAnimTimerId = null;
     }
+    stopDtfPrinterLoopSfx();
+    stopPowderShakeLoopSfx();
   }
 
   function cleanup(exitDtf = false) {
     stopCoolTimer();
     stopPrintAnimTimer();
+    if (pressAnimTimerId) {
+      clearTimeout(pressAnimTimerId);
+      pressAnimTimerId = null;
+    }
+    if (state) state.pressAnimClosing = false;
+    stopAllLoopSfx();
     if (exitDtf) {
       hideNoGuideHud();
       stopPanelObserver();
       stopCanvasInteraction();
     }
+  }
+
+  function createInitialPackState(order) {
+    return {
+      mode: order?.packingMethod || "pack",
+      hungCount: 0,
+      bagOpened: false,
+      folded: false,
+      slidIn: false,
+      boxed: false,
+      taped: false,
+    };
+  }
+
+  function completeDtfPressToPack() {
+    if (!state || state.step !== "dtf_press" || !state.peeled || state.pressAdvancing) return;
+    state.pressAdvancing = true;
+    stopCoolTimer();
+    if (pressAnimTimerId) {
+      clearTimeout(pressAnimTimerId);
+      pressAnimTimerId = null;
+    }
+    state.pressAnimClosing = false;
+    const o = state.order;
+    state.pressEval = evaluateDtfPressPeel({
+      preheated: state.preheated,
+      pressTemp: state.pressTemp,
+      pressSec: state.pressSec,
+      peelTemp: state.peelTempCaptured ?? state.surfaceTemp,
+      secondPressDone: state.secondPressDone,
+      secondPressTemp: state.secondPressTemp,
+      order: o,
+    });
+    advanceDtfStepWithEffect("ヒートプレス転写＆ピール完了！", "dtf_pack");
   }
 
   function initOrderState(order) {
@@ -950,9 +1344,17 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       quoteScore: 90,
       quoteStrictness: 1,
       quoteProfit: order.idealQuote - order.materialCost,
-      // STEP 2 Print Data Inspection Quiz (randomly starts flipped or aligned; player verifies orientation & symmetry)
-      initiallyFlipped: Math.random() < 0.6,
+      // STEP 2 Print Data Inspection Quiz (randomly starts flipped horizontally and/or vertically!)
+      ...(() => {
+        const r = Math.random();
+        // ~35% horizontal only, ~35% vertical only, ~15% both, ~15% clean
+        if (r < 0.35) return { initiallyFlipped: true, initiallyFlippedY: false };
+        if (r < 0.7) return { initiallyFlipped: false, initiallyFlippedY: true };
+        if (r < 0.85) return { initiallyFlipped: true, initiallyFlippedY: true };
+        return { initiallyFlipped: false, initiallyFlippedY: false };
+      })(),
       mirrorOn: false,
+      flipYOn: false,
       symmetricChecked: false,
       detectedSymmetric: Boolean(order.isSymmetric),
       whiteUnderbase: 70,
@@ -990,16 +1392,9 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       secondPressTemp: spec.pressTemp,
       pressEval: null,
       // STEP 7-9 Packing, Maintenance & Result
-      packState: {
-        mode: order.packingMethod || "pack",
-        hungCount: 0,
-        bagOpened: false,
-        folded: false,
-        slidIn: false,
-        boxed: false,
-        taped: false,
-      },
+      packState: createInitialPackState(order),
       packed: false,
+      pressAdvancing: false,
       powderRecoverPct: 0,
       powderRecovered: false,
       cappingRunning: false,
@@ -1017,6 +1412,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     game.order = order;
     const titleOverlay = document.getElementById("title-overlay");
     if (titleOverlay) titleOverlay.classList.add("hidden");
+    studio.setPaused?.(false);
     const topbar = document.getElementById("topbar");
     if (topbar) topbar.classList.remove("hidden");
     const homeBtn = document.getElementById("btn-home");
@@ -1034,6 +1430,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     if (!state) return;
     cleanup();
     state.step = step;
+    if (step === "dtf_press") state.pressAdvancing = false;
     game.step = step;
     if (step === "dtf_print" && !state.dtfWorkStartMs) {
       state.dtfWorkStartMs = performance.now();
@@ -1055,87 +1452,42 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     renderDtfNoGuideHud();
   }
 
-  /* ---------------- STEP 1: DTF QUOTE (Plate Fee = ¥0) ---------------- */
+  /* ---------------- STEP 1: UNIFIED PC STUDIOMAIL QUOTE (Plate Fee = ¥0 for DTF) ---------------- */
   function renderDtfQuote() {
+    if (typeof renderUnifiedQuoteStage === "function") {
+      renderUnifiedQuoteStage((res) => {
+        if (!state || !state.order) return;
+        const o = state.order;
+        state.unitPrice = Number(res.unitPrice) || state.unitPrice;
+        state.quoteScore = res.quoteScore ?? 90;
+        state.quoteStrictness = res.strictness ?? 1;
+        state.quoteProfit = Number(res.profit ?? state.unitPrice * o.quantity - o.materialCost);
+        goToDtfStep("dtf_rip");
+      });
+      renderDtfNoGuideHud();
+      return;
+    }
     studio?.setStation?.("desk");
-    setDtfHint("🖨 DTFモード：製版代 ¥0 でDTF見積もりを作成しよう");
-    const o = state.order;
-    const panel = getPanel();
-    if (!panel) return;
+    setDtfHint("3Dデスク上のPC画面をクリックして、顧客からのメール確認＆見積もり作成を行おう！");
     renderDtfNoGuideHud();
-
-    const total = state.unitPrice * o.quantity;
-    const profit = total - o.materialCost;
-    const prof = computeQuoteAssessmentProfile(o, total);
-
-    panel.innerHTML = `
-      <div class="panel-eyebrow"><span class="dtf-badge">🖨 DTFプリント</span> STEP 1 / 9 • 見積もり・受注</div>
-      <h2>${o.clientAvatar} ${o.title}</h2>
-      <div class="chat-bubble">
-        <div class="chat-client">${o.clientName}</div>
-        ${o.dtfSpec.clientBrief}
-      </div>
-      <div class="card-box">
-        <div class="dtf-row"><span>製版代（DTFは製版不要）</span><strong style="color:#7dd3fc;">¥0（固定）</strong></div>
-        <div class="dtf-row"><span>ボディ / 数量</span><strong>${o.garmentLabel} × ${o.quantity}枚</strong></div>
-        <div class="dtf-row" style="margin-top:6px;">
-          <label for="dtf-unit-price">1枚あたり単価（円）</label>
-          <input id="dtf-unit-price" type="number" step="50" min="1500" max="9000" value="${state.unitPrice}" style="width:110px;padding:4px 8px;border-radius:6px;background:#0f172a;color:#fff;border:1px solid #475569;" />
-        </div>
-        <div class="dtf-row"><span>見積合計</span><strong id="dtf-q-total">¥${total.toLocaleString()}</strong></div>
-        <div class="dtf-row"><span>予定粗利（資材費 ¥${o.materialCost.toLocaleString()}）</span><strong id="dtf-q-profit" style="color:${profit >= 0 ? "#86efac" : "#fca5a5"};">¥${profit.toLocaleString()}</strong></div>
-        <div class="dtf-row"><span>査定厳しさ</span><strong id="dtf-q-strict" style="color:${prof.tierColor};">${prof.strictness}倍 • ${prof.tierLabel}</strong></div>
-      </div>
-      <div id="dtf-q-msg" style="font-size:12px;color:#fde68a;"></div>
-      <button class="btn btn-primary btn-full" id="dtf-q-submit" type="button">📩 このDTF見積もりを送信して受注</button>
-    `;
-
-    const inp = panel.querySelector("#dtf-unit-price");
-    inp.addEventListener("input", () => {
-      state.unitPrice = Math.max(500, Math.round(Number(inp.value) || 0));
-      const t = state.unitPrice * o.quantity;
-      const p = t - o.materialCost;
-      const pr = computeQuoteAssessmentProfile(o, t);
-      panel.querySelector("#dtf-q-total").textContent = `¥${t.toLocaleString()}`;
-      const pEl = panel.querySelector("#dtf-q-profit");
-      pEl.textContent = `¥${p.toLocaleString()}`;
-      pEl.style.color = p >= 0 ? "#86efac" : "#fca5a5";
-      const sEl = panel.querySelector("#dtf-q-strict");
-      sEl.textContent = `${pr.strictness}倍 • ${pr.tierLabel}`;
-      sEl.style.color = pr.tierColor;
-    });
-
-    panel.querySelector("#dtf-q-submit").addEventListener("click", () => {
-      const t = state.unitPrice * o.quantity;
-      const res = evaluateQuote(o, 0, state.unitPrice);
-      if (!res.accepted) {
-        panel.querySelector("#dtf-q-msg").textContent = `❌ ${res.message}（単価を少し下げて再送信してください）`;
-        return;
-      }
-      state.quoteScore = res.quoteScore ?? 90;
-      state.quoteStrictness = res.strictness;
-      state.quoteProfit = t - o.materialCost;
-      goToDtfStep("dtf_rip");
-    });
   }
 
-  /* ---------------- STEP 2: MINIMAL-HINT PRINT DATA INSPECTION QUIZ (ORIENTATION & SYMMETRY) ---------------- */
-  function renderDtfRip() {
-    studio?.setStation?.("desk");
-    setDtfHint("🖨 STEP 2：原本と印刷データの向きが合っているか確認しよう");
+  /* ---------------- STEP 2: PC-STYLE StudioRIP Pro PRINT DATA INSPECTION ---------------- */
+  function renderDtfRipPanelOnly() {
     const o = state.order;
     const panel = getPanel();
     if (!panel) return;
-    renderDtfNoGuideHud();
     const recWhite = o.dtfSpec?.recommendedWhite ?? 70;
     const isCurrentlyFlipped = Boolean(state.initiallyFlipped) !== Boolean(state.mirrorOn);
+    const isCurrentlyFlippedY = Boolean(state.initiallyFlippedY) !== Boolean(state.flipYOn);
 
     panel.innerHTML = `
       <div class="panel-eyebrow"><span class="dtf-badge">🖨 DTFプリント</span> STEP 2 / 9 • 印刷データ検品</div>
-      <h2>原本と印刷データの向きは合っていますか？</h2>
+      <h2>PC画面で印刷データを検品しよう</h2>
       <p style="font-size:12px;color:#cbd5e1;margin:0;">
-        原本と印刷データを見比べて確認してください。逆向きなら反転、左右対称のデザインなら対称チェックを入れます。
+        3Dデスク上の<strong>PCモニターをクリック</strong>して <strong>StudioRIP Pro</strong> を開き、原本と印刷データの向き・左右対称・白下地を確認しましょう。
       </p>
+      <button class="btn btn-uv btn-full" id="btn-open-dtf-rip-pc" type="button">🖥 PCで StudioRIP Pro を開く</button>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
         <div class="dtf-preview-box">
@@ -1150,8 +1502,12 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
 
       <div class="card-box">
         <label class="dtf-check-row" style="cursor:pointer;">
-          <span><strong>🔄 印刷データを左右反転する</strong></span>
+          <span><strong>⇄ 印刷データを左右反転する</strong></span>
           <input type="checkbox" id="dtf-chk-mirror" ${state.mirrorOn ? "checked" : ""} />
+        </label>
+        <label class="dtf-check-row" style="cursor:pointer;">
+          <span><strong>⇅ 印刷データを上下反転する</strong></span>
+          <input type="checkbox" id="dtf-chk-flipy" ${state.flipYOn ? "checked" : ""} />
         </label>
         <label class="dtf-check-row" style="cursor:pointer;">
           <span><strong>🪞 左右対称デザイン</strong><span class="dtf-q-tip" title="左右反転しても同じ見た目になるデザインならチェック">?</span></span>
@@ -1189,38 +1545,44 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     // Right: Print data preview (flipped when isCurrentlyFlipped is true — no red spoiler hints!)
     const printCan = panel.querySelector("#dtf-rip-print-prev");
     const pctx = printCan.getContext("2d");
-    drawDtfFullColorArtwork(pctx, o.designId, 136, { mirrored: !isCurrentlyFlipped });
+    drawDtfFullColorArtwork(pctx, o.designId, 136, { mirrored: !isCurrentlyFlipped, flippedY: isCurrentlyFlippedY });
     if (Number(state.whiteUnderbase) < recWhite) {
       pctx.fillStyle = "rgba(15, 23, 42, 0.42)";
       pctx.fillRect(0, 0, 136, 136);
     }
 
+    panel.querySelector("#btn-open-dtf-rip-pc")?.addEventListener("click", openRipPcModal);
     panel.querySelector("#dtf-chk-mirror").addEventListener("change", (e) => {
       state.mirrorOn = e.target.checked;
-      renderDtfRip();
+      renderDtfRipPanelOnly();
+      if (ripPcModalEl && !ripPcModalEl.classList.contains("hidden")) drawRipPcModalContent();
+    });
+    panel.querySelector("#dtf-chk-flipy")?.addEventListener("change", (e) => {
+      state.flipYOn = e.target.checked;
+      renderDtfRipPanelOnly();
+      if (ripPcModalEl && !ripPcModalEl.classList.contains("hidden")) drawRipPcModalContent();
     });
     panel.querySelector("#dtf-chk-sym").addEventListener("change", (e) => {
       state.symmetricChecked = e.target.checked;
+      if (ripPcModalEl && !ripPcModalEl.classList.contains("hidden")) drawRipPcModalContent();
     });
     panel.querySelector("#dtf-sel-white").addEventListener("change", (e) => {
       state.whiteUnderbase = Number(e.target.value);
-      renderDtfRip();
+      renderDtfRipPanelOnly();
+      if (ripPcModalEl && !ripPcModalEl.classList.contains("hidden")) drawRipPcModalContent();
     });
     panel.querySelector("#dtf-rip-help")?.addEventListener("click", () => {
       onOpenCraftGuide?.("dtf", "dtf_rip");
     });
-    panel.querySelector("#dtf-rip-commit").addEventListener("click", () => {
-      state.ripEval = evaluateDtfRipSettings({
-        mirrorOn: state.mirrorOn,
-        initiallyFlipped: state.initiallyFlipped,
-        whiteUnderbase: state.whiteUnderbase,
-        chokeOn: state.chokeOn,
-        symmetricChecked: state.symmetricChecked,
-        isDesignSymmetric: state.detectedSymmetric,
-        order: o,
-      });
-      goToDtfStep("dtf_print");
-    });
+    panel.querySelector("#dtf-rip-commit").addEventListener("click", commitDtfRip);
+  }
+
+  function renderDtfRip() {
+    studio?.setStation?.("desk");
+    setDtfHint("🖥 3Dデスク上のPC画面をクリックして、StudioRIP Pro で印刷データを検品しよう！");
+    drawDtfRipMonitorPreview();
+    renderDtfNoGuideHud();
+    renderDtfRipPanelOnly();
   }
 
   /* ---------------- STEP 3: DTF PRINTER PREP & LIVE 5.5s NOZZLE / 8s 2-LAYER FILM OUTPUT ---------------- */
@@ -1401,6 +1763,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     const prevCan = panel.querySelector("#dtf-print-preview");
     const artOpts = {
       mirrored: state.detectedSymmetric || Boolean(state.initiallyFlipped) === Boolean(state.mirrorOn),
+      flippedY: Boolean(state.initiallyFlippedY) !== Boolean(state.flipYOn),
       nozzleStreaks: state.nozzleClogged,
     };
 
@@ -1430,6 +1793,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     panel.querySelector("#dtf-btn-stir").addEventListener("click", () => {
       if (state.nozzleRunning || state.printRunning) return;
       state.whiteStirPct = Math.min(100, state.whiteStirPct + 25);
+      playBottleShakeSfx();
       studio?.setDtfLineState?.({
         whiteBottleVisible: true,
         whiteStirPct: state.whiteStirPct,
@@ -1447,6 +1811,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       state.cleaningHeadAnim = false;
       const startMs = performance.now();
       const DURATION_MS = 5500; // ~5.5 seconds realistic nozzle-check print sweep
+      startDtfPrinterLoopSfx();
       renderDtfPrint();
 
       printAnimTimerId = setInterval(() => {
@@ -1491,6 +1856,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       state.nozzleClogged = false;
       state.nozzleChecked = true;
       state.cleaningHeadAnim = true;
+      playDtfHeadCleanSfx();
       studio?.setDtfLineState?.({ cleaningHead: true });
       if (pressAnimTimerId) clearTimeout(pressAnimTimerId);
       pressAnimTimerId = setTimeout(() => {
@@ -1510,6 +1876,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         state.printProgress = 0;
         const startMs = performance.now();
         const DURATION_MS = 8000; // ~8 seconds realistic 2-layer CMYK + White overprint
+        startDtfPrinterLoopSfx();
         renderDtfPrint();
 
         printAnimTimerId = setInterval(() => {
@@ -1558,7 +1925,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         }, 100);
         return;
       }
-      goToDtfStep("dtf_powder");
+      advanceDtfStepWithEffect("DTF 2層フィルム出力完了！", "dtf_powder");
     });
   }
 
@@ -1574,9 +1941,9 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       printing: false,
       whiteBottleVisible: false,
       cleaningHead: false,
-      powderActive: state.powderPct > 0 && !state.shakeCleaned,
+      powderActive: state.powderPct > 0 && !state.shakeRunning && !state.shakeCleaned,
       powderPct: state.powderPct,
-      shaking: Boolean(state.shakeCleaned),
+      shaking: Boolean(state.shakeRunning),
       shakeCleaned: Boolean(state.shakeCleaned),
       curing: false,
     });
@@ -1617,19 +1984,30 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
             : `<div class="dtf-temp-meter"><div class="dtf-temp-fill" style="width:${state.powderPct}%;background:${coated ? "#4ade80" : "linear-gradient(90deg,#38bdf8,#e0f2fe)"};"></div></div>`
         }
         <button class="btn ${coated ? "btn-ok" : "btn-primary"} btn-full" id="dtf-btn-scatter" type="button">
-          ${coated ? "✓ パウダー均一塗布完了" : "❄ パウダーを振りかける (+25%)"}
+          ${coated ? "✓ パウダー均一塗布完了" : `${uiIcon("snowflake", 14)} パウダーを振りかける (+25%)`}
         </button>
       </div>
       <div class="card-box">
         <div class="dtf-row">
-          <span>② 余白の粉落とし（シェイク）</span>
-          <strong style="color:${state.shakeCleaned ? "#86efac" : "#fca5a5"};">${state.shakeCleaned ? "✓ 余白クリーン" : "⚠ 余白に粉残りあり"}</strong>
+          <span>② 余白の粉落とし（シェイク・5秒）</span>
+          <strong id="dtf-shake-status-txt" style="color:${state.shakeCleaned ? "#86efac" : state.shakeRunning ? "#fde047" : "#fca5a5"};">${
+            state.shakeCleaned
+              ? "✓ 余白クリーン"
+              : state.shakeRunning
+                ? `振動中… ${state.shakeProgress || 0}%`
+                : "⚠ 余白に粉残りあり"
+          }</strong>
         </div>
-        <button class="btn ${state.shakeCleaned ? "btn-ok" : "btn-ghost"} btn-full" id="dtf-btn-shake" type="button" ${!coated ? "disabled" : ""}>
-          ${state.shakeCleaned ? "✓ シェイク完了" : "👋 フィルムを振って余分な粉を落とす"}
+        ${
+          state.shakeRunning && !game.artisanMode
+            ? `<div class="dtf-temp-meter"><div class="dtf-temp-fill" id="dtf-shake-bar" style="width:${state.shakeProgress || 0}%;background:linear-gradient(90deg,#f59e0b,#4ade80);"></div></div>`
+            : ""
+        }
+        <button class="btn ${state.shakeCleaned ? "btn-ok" : state.shakeRunning ? "btn-primary" : "btn-ghost"} btn-full" id="dtf-btn-shake" type="button" ${!coated || state.shakeRunning || state.shakeCleaned ? "disabled" : ""}>
+          ${state.shakeCleaned ? "✓ シェイク完了" : state.shakeRunning ? `👋 シェイク振動中… (${state.shakeProgress || 0}%)` : "👋 フィルムを振って余分な粉を落とす (5秒)"}
         </button>
       </div>
-      <button class="btn btn-primary btn-full" id="dtf-to-cure" type="button" ${!coated ? "disabled" : ""}>
+      <button class="btn btn-primary btn-full" id="dtf-to-cure" type="button" ${!coated || state.shakeRunning ? "disabled" : ""}>
         🔥 STEP 5 キュア乾燥（オーブン）へ進む
       </button>
     `;
@@ -1671,6 +2049,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       artTmp.height = artSz;
       drawDtfFullColorArtwork(artTmp.getContext("2d"), o.designId, artSz, {
         mirrored: state.detectedSymmetric || Boolean(state.initiallyFlipped) === Boolean(state.mirrorOn),
+      flippedY: Boolean(state.initiallyFlippedY) !== Boolean(state.flipYOn),
       });
       pctx.drawImage(artTmp, ax, ay);
 
@@ -1730,15 +2109,56 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     }
 
     panel.querySelector("#dtf-btn-scatter").addEventListener("click", () => {
+      if (state.shakeRunning) return;
       state.powderPct = Math.min(100, state.powderPct + 25);
+      playPowderSprinkleSfx();
       renderDtfPowder();
     });
     panel.querySelector("#dtf-btn-shake").addEventListener("click", () => {
-      state.shakeCleaned = true;
+      if (state.shakeRunning || state.shakeCleaned || state.powderPct < 100) return;
+      stopPrintAnimTimer();
+      state.shakeRunning = true;
+      state.shakeProgress = 0;
+      const startMs = performance.now();
+      const DURATION_MS = 5000; // Exactly 5 seconds of 3D shaking + washing-machine rattle audio
+      studio?.setDtfLineState?.({ shaking: true, powderActive: false });
+      startPowderShakeLoopSfx();
       renderDtfPowder();
+
+      printAnimTimerId = setInterval(() => {
+        if (!state || state.step !== "dtf_powder") {
+          stopPrintAnimTimer();
+          studio?.setDtfLineState?.({ shaking: false });
+          return;
+        }
+        const elapsed = performance.now() - startMs;
+        const frac = Math.min(1, elapsed / DURATION_MS);
+        state.shakeProgress = Math.round(frac * 100);
+        const remSec = Math.max(0, (DURATION_MS - elapsed) / 1000).toFixed(1);
+
+        const bar = document.getElementById("dtf-shake-bar");
+        if (bar) bar.style.width = `${state.shakeProgress}%`;
+        const stTxt = document.getElementById("dtf-shake-status-txt");
+        if (stTxt) stTxt.textContent = `振動中… 残り ${remSec}秒 (${state.shakeProgress}%)`;
+        const btn = document.getElementById("dtf-btn-shake");
+        if (btn) btn.textContent = `👋 シェイク振動中… 残り ${remSec}秒`;
+        const ng = document.getElementById("dtf-ng-shake-prog");
+        if (ng) ng.textContent = `👋 シェイク中 残り ${remSec}秒 (${state.shakeProgress}%)`;
+
+        if (frac >= 1) {
+          stopPrintAnimTimer();
+          state.shakeRunning = false;
+          state.shakeProgress = 100;
+          state.shakeCleaned = true;
+          studio?.setDtfLineState?.({ shaking: false });
+          renderDtfPowder();
+        }
+      }, 80);
     });
     panel.querySelector("#dtf-to-cure").addEventListener("click", () => {
-      goToDtfStep("dtf_cure");
+      if (state.shakeRunning) return;
+      stopPrintAnimTimer();
+      advanceDtfStepWithEffect("パウダー塗布・シェイク完了！", "dtf_cure");
     });
   }
 
@@ -1795,6 +2215,8 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     panel.querySelector("#dtf-btn-cure").addEventListener("click", () => {
       if (!state.cured) {
         state.cured = true;
+        startDryerLoopSfx("conveyor");
+        setTimeout(() => stopDryerLoopSfx(), 950);
         state.prepEval = evaluateDtfPrintPrep({
           whiteStirred: state.whiteStirPct >= 100,
           nozzleClogged: state.nozzleClogged,
@@ -1807,7 +2229,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         renderDtfCure();
         return;
       }
-      goToDtfStep("dtf_press");
+      advanceDtfStepWithEffect("パウダー硬化（キュア）完了！", "dtf_press");
     });
   }
 
@@ -1874,16 +2296,9 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
           ? `
         <div class="card-box">
           <div class="dtf-row">
-            <span>③ コールドピール冷却（45℃以下で剥がす）</span>
-            <strong id="dtf-surf-temp" style="color:${coolReady ? "#86efac" : state.surfaceTemp >= 55 ? "#fca5a5" : "#fde047"};">${Math.round(state.surfaceTemp)}℃</strong>
-          </div>
-          <div class="dtf-temp-meter"><div class="dtf-temp-fill" id="dtf-temp-fill" style="width:${tempPct}%;background:${coolReady ? "#4ade80" : state.surfaceTemp >= 55 ? "#ef4444" : "#facc15"};"></div></div>
-          <div style="display:flex;gap:6px;">
-            <button class="btn ${state.fanOn ? "btn-ok" : !coolReady ? "btn-primary" : "btn-ghost"} btn-sm" id="dtf-btn-fan" type="button" ${state.peeled ? "disabled" : ""}>
-              ${state.fanOn ? "🌀 冷却ファン稼働中" : "🌀 冷却ファンON"}
-            </button>
-            <button class="btn ${state.peeled ? "btn-ok" : coolReady ? "btn-primary" : "btn-ghost"} btn-sm" id="dtf-btn-peel" type="button" ${state.peeled ? "disabled" : ""}>
-              ${state.peeled ? `✓ 剥がし完了 (${Math.round(state.peelTempCaptured)}℃)` : coolReady ? "✋ フィルムを剥がす (OK!)" : "✋ フィルムを剥がす"}
+            <span>③ PETフィルムを剥がす</span>
+            <button class="btn ${state.peeled ? "btn-ok" : "btn-primary"} btn-sm" id="dtf-btn-peel" type="button" ${state.peeled ? "disabled" : ""}>
+              ${state.peeled ? "✓ 剥がし完了" : "✋ フィルムを剥がす"}
             </button>
           </div>
         </div>
@@ -1921,6 +2336,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     const gCan = panel.querySelector("#dtf-garment-preview");
     drawDtfFullColorArtwork(gCan.getContext("2d"), o.designId, 170, {
       mirrored: state.detectedSymmetric || Boolean(state.initiallyFlipped) === Boolean(state.mirrorOn),
+      flippedY: Boolean(state.initiallyFlippedY) !== Boolean(state.flipYOn),
       bleed: bleedNow,
       tear: tearNow,
       nozzleStreaks: state.nozzleClogged,
@@ -1948,102 +2364,57 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     });
     panel.querySelector("#dtf-btn-main-press").addEventListener("click", () => {
       state.mainPressed = true;
-      state.surfaceTemp = state.pressTemp;
+      state.surfaceTemp = 38;
       state.pressAnimClosing = true;
       studio?.setHeatPressState?.({ garmentPlaced: true, closed: true, pressing: true, steam: true });
       stopCoolTimer();
       pressAnimTimerId = setTimeout(() => {
         if (!state) return;
         state.pressAnimClosing = false;
-        studio?.setHeatPressState?.({ garmentPlaced: true, closed: false, pressing: false, steam: true });
+        playHeatPressReleaseSfx();
+        studio?.setHeatPressState?.({ garmentPlaced: true, closed: false, pressing: false, steam: false, peelReady: true, peelCoolReady: true });
       }, 1200);
-      coolTimerId = setInterval(() => {
-        if (!state || state.peeled) {
-          stopCoolTimer();
-          return;
-        }
-        const rate = state.fanOn ? 50 : 20; // -50°C/s with fan, -20°C/s natural
-        state.surfaceTemp = Math.max(28, state.surfaceTemp - rate * 0.1);
-        const tEl = document.getElementById("dtf-surf-temp");
-        const fEl = document.getElementById("dtf-temp-fill");
-        const ngTemp = document.getElementById("dtf-ng-temp");
-        if (tEl) {
-          tEl.textContent = `${Math.round(state.surfaceTemp)}℃`;
-          tEl.style.color = state.surfaceTemp <= 45 ? "#86efac" : state.surfaceTemp >= 55 ? "#fca5a5" : "#fde047";
-        }
-        if (ngTemp) {
-          ngTemp.textContent = `表面 ${Math.round(state.surfaceTemp)}℃`;
-          ngTemp.style.color = state.surfaceTemp <= 45 ? "#86efac" : state.surfaceTemp >= 55 ? "#fca5a5" : "#fde047";
-        }
-        if (fEl) {
-          const pct = Math.max(0, Math.min(100, Math.round(((state.surfaceTemp - 25) / 145) * 100)));
-          fEl.style.width = `${pct}%`;
-          fEl.style.background = state.surfaceTemp <= 45 ? "#4ade80" : state.surfaceTemp >= 55 ? "#ef4444" : "#facc15";
-        }
-        if (state.surfaceTemp <= 45) {
-          studio?.setHeatPressState?.({ peelCoolReady: true });
-          const peelBtn = document.getElementById("dtf-btn-peel");
-          if (peelBtn && !peelBtn.classList.contains("btn-primary")) {
-            peelBtn.classList.remove("btn-ghost");
-            peelBtn.classList.add("btn-primary");
-            peelBtn.textContent = "✋ フィルムを剥がす (OK!)";
-          }
-          const dragStat = document.getElementById("dtf-ng-drag-status");
-          if (dragStat && !pressDrag) {
-            dragStat.textContent = "✋ 光る丸を手前へ引いて剥がす (OK!)";
-            dragStat.style.color = "#86efac";
-          }
-        }
-      }, 100);
+      playHeatPressClampSfx();
       renderDtfPressPeel();
     });
 
-    panel.querySelector("#dtf-btn-fan")?.addEventListener("click", () => {
-      state.fanOn = !state.fanOn;
-      renderDtfPressPeel();
-    });
     panel.querySelector("#dtf-btn-peel")?.addEventListener("click", () => {
       stopCoolTimer();
       state.peeled = true;
-      state.peelTempCaptured = state.surfaceTemp;
+      state.peelTempCaptured = 38;
+      playFilmPeelSfx(0.85);
       renderDtfPressPeel();
     });
     panel.querySelector("#dtf-btn-2nd")?.addEventListener("click", () => {
       state.secondPressDone = true;
       state.secondPressTemp = state.pressTemp;
       state.pressAnimClosing = true;
+      playHeatPressClampSfx();
       studio?.setHeatPressState?.({ garmentPlaced: true, closed: true, pressing: true, steam: true });
       if (pressAnimTimerId) clearTimeout(pressAnimTimerId);
       pressAnimTimerId = setTimeout(() => {
         if (!state) return;
         state.pressAnimClosing = false;
+        playHeatPressReleaseSfx();
         studio?.setHeatPressState?.({ garmentPlaced: true, closed: false, pressing: false, steam: false });
       }, 850);
       renderDtfPressPeel();
     });
     panel.querySelector("#dtf-to-result").addEventListener("click", () => {
-      stopCoolTimer();
-      state.pressEval = evaluateDtfPressPeel({
-        preheated: state.preheated,
-        pressTemp: state.pressTemp,
-        pressSec: state.pressSec,
-        peelTemp: state.peelTempCaptured ?? state.surfaceTemp,
-        secondPressDone: state.secondPressDone,
-        secondPressTemp: state.secondPressTemp,
-        order: o,
-      });
-      goToDtfStep("dtf_pack");
+      completeDtfPressToPack();
     });
   }
 
   /* ---------------- STEP 7: PACKING (REUSES 3D PACKING STATION) ---------------- */
   function advanceDtfPackAction(action = "next") {
     if (!state || state.step !== "dtf_pack") return;
+    if (!state.packState) state.packState = createInitialPackState(state.order);
     const pk = state.packState;
     if (!pk) return;
     if (pk.mode === "hanger") {
       if (pk.hungCount < 2) {
         pk.hungCount += 1;
+        playPackActionSfx("fold");
         if (pk.hungCount >= 2) state.packed = true;
         renderDtfPack();
       }
@@ -2051,16 +2422,27 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     }
     if (action === "open_bag" || (action === "next" && !pk.bagOpened)) {
       pk.bagOpened = true;
+      playPackActionSfx("open_bag");
     } else if (action === "fold" || (action === "next" && !pk.folded)) {
-      if (pk.bagOpened) pk.folded = true;
+      if (pk.bagOpened) {
+        pk.folded = true;
+        playPackActionSfx("fold");
+      }
     } else if (action === "slide" || (action === "next" && !pk.slidIn)) {
-      if (pk.folded) pk.slidIn = true;
+      if (pk.folded) {
+        pk.slidIn = true;
+        playPackActionSfx("slide");
+      }
     } else if (action === "box" || (action === "next" && !pk.boxed)) {
-      if (pk.slidIn) pk.boxed = true;
+      if (pk.slidIn) {
+        pk.boxed = true;
+        playPackActionSfx("box");
+      }
     } else if (action === "tape" || (action === "next" && !pk.taped)) {
       if (pk.boxed) {
         pk.taped = true;
         state.packed = true;
+        playPackActionSfx("tape");
       }
     }
     renderDtfPack();
@@ -2069,6 +2451,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
   function renderDtfPack() {
     const o = state.order;
     const spec = o.dtfSpec;
+    if (!state.packState) state.packState = createInitialPackState(o);
     const pk = state.packState;
     const isHanger = pk.mode === "hanger";
     const bleedFinal =
@@ -2162,7 +2545,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     }
 
     panel.querySelector("#dtf-pack-to-maint")?.addEventListener("click", () => {
-      goToDtfStep("dtf_maint");
+      advanceDtfStepWithEffect("納品梱包完了！", "dtf_maint");
     });
   }
 
@@ -2211,7 +2594,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
             : ""
         }
         <button class="btn ${recovered ? "btn-ok" : "btn-primary"} btn-full" id="dtf-m-recover" type="button" ${recovered ? "disabled" : ""}>
-          ${recovered ? "✓ 余剰パウダー回収完了" : "❄ 余剰パウダーを回収する (+25%)"}
+          ${recovered ? "✓ 余剰パウダー回収完了" : `${uiIcon("snowflake", 14)} 余剰パウダーを回収する (+25%)`}
         </button>
       </div>
 
@@ -2240,6 +2623,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     panel.querySelector("#dtf-m-recover")?.addEventListener("click", () => {
       if (state.powderRecovered) return;
       state.powderRecoverPct = Math.min(100, state.powderRecoverPct + 25);
+      playPowderSprinkleSfx();
       if (state.powderRecoverPct >= 100) state.powderRecovered = true;
       renderDtfMaint();
     });
@@ -2261,12 +2645,15 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
         state.cappingProgress = Math.round(frac * 100);
         const bar = document.getElementById("dtf-cap-bar");
         const ng = document.getElementById("dtf-ng-cap-prog");
+        const ngHead = document.getElementById("dtf-ng-cap-head");
         if (bar) bar.style.width = `${state.cappingProgress}%`;
         if (ng) ng.textContent = `🔒 キャッピング中 ${state.cappingProgress}%`;
+        if (ngHead) ngHead.textContent = `🔒 プリントヘッドをキャッピングステーションへ格納保護中… ${state.cappingProgress}%`;
         if (frac >= 1) {
           stopPrintAnimTimer();
           state.cappingRunning = false;
           state.headCapped = true;
+          playHeadCapLockSfx();
           renderDtfMaint();
         }
       }, 60);
@@ -2274,7 +2661,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
 
     panel.querySelector("#dtf-maint-to-result")?.addEventListener("click", () => {
       stopPrintAnimTimer();
-      goToDtfStep("dtf_result");
+      advanceDtfStepWithEffect("DTFメンテナンス完了！", "dtf_result");
     });
   }
 
@@ -2294,7 +2681,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       nozzleStreaks: state.nozzleClogged,
     });
     studio?.setStation?.("showcase");
-    if (game.artisanMode) setGuideHidden?.(false);
+    setGuideHidden?.(false);
     setDtfHint("🏆 DTF納品完了！仕上がりと査定結果を確認しよう");
     const panel = getPanel();
     if (!panel) return;
@@ -2305,6 +2692,8 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       evaluateDtfRipSettings({
         mirrorOn: state.mirrorOn,
         initiallyFlipped: state.initiallyFlipped,
+        flipYOn: state.flipYOn,
+        initiallyFlippedY: state.initiallyFlippedY,
         whiteUnderbase: state.whiteUnderbase,
         chokeOn: state.chokeOn,
         symmetricChecked: state.symmetricChecked,
@@ -2400,34 +2789,91 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
     goToDtfStep(targetStep);
   }
 
+  function resetDtfProgress(order, stayStep = null) {
+    const targetOrder = order || state?.order;
+    if (!targetOrder) return;
+    const nextStep = stayStep || state?.step || "dtf_quote";
+    initOrderState(targetOrder);
+    ensureActiveOrder(targetOrder);
+    jumpToDtfStep(targetOrder, nextStep);
+  }
+
   function jumpToDtfStep(order, step) {
     ensureActiveOrder(order);
-    // Seed sensible defaults when jumping directly past earlier steps
-    if (step !== "dtf_quote" && step !== "dtf_rip" && !state.ripEval) {
-      state.mirrorOn = Boolean(state.initiallyFlipped);
-      state.symmetricChecked = Boolean(order.isSymmetric);
-      state.whiteUnderbase = order.dtfSpec.recommendedWhite;
-      state.chokeOn = true;
-    }
-    if ((step === "dtf_press" || step === "dtf_pack" || step === "dtf_maint" || step === "dtf_result") && !state.cured) {
-      state.whiteStirPct = 100;
-      state.nozzleChecked = true;
-      state.printedFilm = true;
-      state.powderPct = 100;
-      state.shakeCleaned = true;
-      state.cured = true;
-    }
-    if ((step === "dtf_pack" || step === "dtf_maint" || step === "dtf_result") && !state.peeled) {
-      state.preheated = true;
-      state.mainPressed = true;
-      state.peeled = true;
-      state.peelTempCaptured = 38;
-    }
-    if (step === "dtf_result") {
-      state.packed = true;
-      state.powderRecoverPct = 100;
-      state.powderRecovered = true;
-      state.headCapped = true;
+    stopCoolTimer();
+    stopPrintAnimTimer();
+    closeRipPcModal();
+
+    // Always start the target stage cleanly at 0% progress so DEV testing never begins already-completed!
+    if (step === "dtf_rip") {
+      state.mirrorOn = false;
+      state.flipYOn = false;
+      state.symmetricChecked = false;
+      state.ripEval = null;
+    } else if (step === "dtf_print") {
+      state.whiteStirPct = 0;
+      state.nozzleChecked = false;
+      state.nozzleRunning = false;
+      state.nozzleProgress = 0;
+      state.nozzleClogged = false;
+      state.printRunning = false;
+      state.printProgress = 0;
+      state.printedFilm = false;
+    } else if (step === "dtf_powder") {
+      state.powderPct = 0;
+      state.shakeCleaned = false;
+      state.cured = false;
+    } else if (step === "dtf_cure") {
+      state.cured = false;
+    } else if (step === "dtf_press") {
+      state.preheated = false;
+      state.mainPressed = false;
+      state.peeled = false;
+      state.secondPressDone = false;
+      state.pressAdvancing = false;
+      state.surfaceTemp = 26;
+      state.fanOn = false;
+      state.pressDialsCollapsed = false;
+    } else if (step === "dtf_pack") {
+      state.packed = false;
+      state.pressAdvancing = false;
+      state.packState = createInitialPackState(order);
+    } else if (step === "dtf_maint") {
+      state.powderRecoverPct = 0;
+      state.powderRecovered = false;
+      state.cappingRunning = false;
+      state.cappingProgress = 0;
+      state.headCapped = false;
+    } else if (step === "dtf_result") {
+      // If jumping directly to Delivery (e.g. right after Reset), seed sensible default values!
+      if (!state.ripEval) {
+        state.mirrorOn = Boolean(state.initiallyFlipped);
+        state.flipYOn = Boolean(state.initiallyFlippedY);
+        state.symmetricChecked = Boolean(order.isSymmetric);
+        state.whiteUnderbase = order.dtfSpec.recommendedWhite;
+        state.chokeOn = true;
+      }
+      if (!state.cured) {
+        state.whiteStirPct = 100;
+        state.nozzleChecked = true;
+        state.printedFilm = true;
+        state.powderPct = 100;
+        state.shakeCleaned = true;
+        state.cured = true;
+      }
+      if (!state.peeled) {
+        state.preheated = true;
+        state.mainPressed = true;
+        state.peeled = true;
+        state.peelTempCaptured = 38;
+        if (order.dtfSpec?.secondPressRecommended) state.secondPressDone = true;
+      }
+      if (!state.packed) state.packed = true;
+      if (!state.powderRecovered) {
+        state.powderRecoverPct = 100;
+        state.powderRecovered = true;
+      }
+      if (!state.headCapped) state.headCapped = true;
     }
     goToDtfStep(step);
   }
@@ -2447,7 +2893,7 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       state.surfaceTemp = 40;
       state.peeled = true;
       state.peelTempCaptured = 40;
-      goToDtfStep("dtf_press");
+      advanceDtfStepWithEffect("パウダー硬化（キュア）完了！", "dtf_press");
       return;
     }
     if (earlyPeel) {
@@ -2456,14 +2902,16 @@ export function createDtfTestController({ game, studio, showTitleOverlay, setGui
       state.surfaceTemp = 78;
       state.peeled = true;
       state.peelTempCaptured = 78;
-      goToDtfStep("dtf_press");
+      advanceDtfStepWithEffect("パウダー硬化（キュア）完了！", "dtf_press");
     }
   }
 
   return {
     startDtfOrder,
     jumpToDtfStep,
+    resetDtfProgress,
     triggerDtfTrouble,
+    openRipPcModal,
     cleanup: () => cleanup(true),
     getState: () => state,
   };

@@ -780,10 +780,11 @@ body:not(.guide-visible) #screen-face-badge {
   text-align: center;
 }
 
-/* Floating Tool Switcher / Timer Control Bar (High-contrast so it never blends into dark 3D bg!) */
+/* Floating Tool Switcher / Timer Control Bar (Bottom-center above guide pill so it never blocks top 3D view or overlaps bottom bar!) */
 .tool-switch-bar {
   position: fixed;
-  top: var(--topbar-offset, 104px);
+  top: auto;
+  bottom: 80px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 28;
@@ -816,10 +817,11 @@ body:not(.guide-visible) #screen-face-badge {
   flex-shrink: 0;
 }
 
-/* Vivid Speech-Bubble Callout for Space-Key Tool Switching */
+/* Vivid Speech-Bubble Callout for Space-Key Tool Switching (floats ABOVE bottom tool bar) */
 .ts-space-bubble {
   position: absolute;
-  top: calc(100% + 11px);
+  top: auto;
+  bottom: calc(100% + 11px);
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
@@ -841,14 +843,15 @@ body:not(.guide-visible) #screen-face-badge {
 .ts-space-bubble::before {
   content: "";
   position: absolute;
-  top: -7px;
+  top: auto;
+  bottom: -7px;
   left: 50%;
   transform: translateX(-50%) rotate(45deg);
   width: 10px;
   height: 10px;
   background: rgba(15, 23, 42, 0.96);
-  border-left: 1.5px solid #fbbf24;
-  border-top: 1.5px solid #fbbf24;
+  border-right: 1.5px solid #fbbf24;
+  border-bottom: 1.5px solid #fbbf24;
 }
 .ts-space-bubble:hover {
   transform: translateX(-50%) translateY(-1px);
@@ -863,8 +866,8 @@ body:not(.guide-visible) #screen-face-badge {
 }
 .ts-space-bubble.is-urgent::before {
   background: #16a34a;
-  border-left-color: #86efac;
-  border-top-color: #86efac;
+  border-right-color: #86efac;
+  border-bottom-color: #86efac;
 }
 @keyframes tsSpaceBob {
   0%, 100% { transform: translateX(-50%) translateY(0); }
@@ -966,7 +969,7 @@ body:not(.guide-visible) #screen-face-badge {
 .uv-timer-pill {
   position: fixed;
   right: 16px;
-  bottom: 72px;
+  bottom: 84px;
   z-index: 36;
   pointer-events: none;
   display: flex;
@@ -1157,9 +1160,9 @@ body:not(.guide-visible) #screen-face-badge {
 .scrape-ink-hud {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: 78px;
   transform: translateX(-50%);
-  width: min(460px, calc(100vw - 240px));
+  width: min(460px, calc(100vw - 32px));
   z-index: 34;
   padding: 10px 16px;
   border-radius: 14px;
@@ -2710,6 +2713,12 @@ body:not(.guide-visible) #screen-face-badge {
   border: 2px solid #4ade80;
   color: #ecfdf5;
   font-size: 13px;
+}
+
+/* Stack green ready banner cleanly above bottom tool-switch-bar when both are active */
+body:has(#tool-switch-bar:not(.hidden)) .ready-banner {
+  bottom: 142px;
+}
   font-weight: 800;
   box-shadow: 0 0 28px rgba(74, 222, 128, 0.55), 0 12px 30px rgba(0, 0, 0, 0.55);
   animation: readyPop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2902,6 +2911,16 @@ body:not(.guide-visible) #screen-face-badge {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.dev-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.28);
 }
 
 .dev-bar-head select {
@@ -3267,6 +3286,80 @@ select option:checked {
   flex-wrap: wrap;
 }
 
+.order-section-title-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.about-app-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.5);
+  background: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.about-app-btn:hover {
+  background: rgba(148, 163, 184, 0.28);
+  border-color: #cbd5e1;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.about-app-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.about-app-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #e2e8f0;
+}
+
+.about-app-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.about-app-item {
+  background: rgba(30, 41, 59, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.about-app-item strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.about-app-item p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
 .craft-info-btn {
   display: inline-flex;
   align-items: center;
@@ -3491,7 +3584,7 @@ select option:checked {
 
 .cg-step-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
 }
 
@@ -3606,8 +3699,79 @@ select option:checked {
 
 .cg-gloss-with-img {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 9px;
+}
+
+.cg-hover-hint {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  margin-left: 4px;
+}
+
+.cg-has-tip {
+  cursor: help;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+.cg-has-tip:hover,
+.cg-has-tip:focus-visible {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: rgba(30, 41, 59, 0.92);
+  outline: none;
+}
+
+.cg-hover-bubble {
+  position: fixed;
+  z-index: 1200;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.97);
+  border: 1.5px solid rgba(250, 204, 21, 0.85);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65), 0 0 16px rgba(250, 204, 21, 0.18);
+  pointer-events: none;
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cg-hover-bubble-title {
+  display: block;
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.cg-hover-bubble-body {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.cg-hover-bubble::after {
+  content: "";
+  position: absolute;
+  left: var(--cg-arrow-x, 50%);
+  transform: translateX(-50%) rotate(45deg);
+  width: 10px;
+  height: 10px;
+  background: rgba(15, 23, 42, 0.97);
+}
+
+.cg-hover-bubble.is-above::after {
+  bottom: -6px;
+  border-right: 1.5px solid rgba(250, 204, 21, 0.85);
+  border-bottom: 1.5px solid rgba(250, 204, 21, 0.85);
+}
+
+.cg-hover-bubble.is-below::after {
+  top: -6px;
+  border-left: 1.5px solid rgba(250, 204, 21, 0.85);
+  border-top: 1.5px solid rgba(250, 204, 21, 0.85);
 }
 
 .cg-gloss-thumb {
@@ -4483,7 +4647,8 @@ select option:checked {
 }
 .ts-heat-popover {
   position: absolute;
-  top: calc(100% + 12px);
+  top: auto;
+  bottom: calc(100% + 12px);
   right: 0;
   z-index: 40;
   min-width: 268px;
@@ -4499,13 +4664,14 @@ select option:checked {
 .ts-heat-popover::before {
   content: "";
   position: absolute;
-  top: -9px;
+  top: auto;
+  bottom: -9px;
   right: 28px;
   width: 14px;
   height: 14px;
   background: rgba(15, 23, 42, 0.96);
-  border-top: 2px solid #fbbf24;
-  border-left: 2px solid #fbbf24;
+  border-bottom: 2px solid #fbbf24;
+  border-right: 2px solid #fbbf24;
   transform: rotate(45deg);
 }
 .ts-heat-pop-title {
@@ -4536,10 +4702,11 @@ select option:checked {
   white-space: nowrap;
 }
 
-/* Collapsible Top-Left Dryer Selection Drawer (Stretch Expand) */
+/* Collapsible Bottom-Left Dryer Selection Drawer (Stretch Expand upward above home button) */
 .tool-switch-bar.dry-dock-left {
   left: 16px;
-  top: var(--topbar-offset, 104px);
+  top: auto;
+  bottom: 80px;
   transform: none;
   justify-content: flex-start;
   padding: 5px 8px;
@@ -4555,12 +4722,12 @@ select option:checked {
   from {
     opacity: 0.72;
     transform: scaleX(0.86) scaleY(0.92);
-    transform-origin: top left;
+    transform-origin: bottom left;
   }
   to {
     opacity: 1;
     transform: scaleX(1) scaleY(1);
-    transform-origin: top left;
+    transform-origin: bottom left;
   }
 }
 .ts-dry-toggle-btn {
@@ -4882,4 +5049,56 @@ select option:checked {
   padding: 0 4px;
   border-radius: 4px;
   font-weight: 800;
+}
+
+
+/* ==========================================================================
+   3D Sculpted Mechanical Keyboard Keycap Badges (.kbd-3d)
+   ========================================================================== */
+.kbd-3d {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  margin-left: 5px;
+  line-height: 0;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  transition: transform 0.08s ease, filter 0.08s ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+.kbd-3d-svg {
+  display: block;
+}
+
+.kbd-3d--lg {
+  margin-left: 6px;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
+}
+
+.kbd-3d--sm {
+  margin-left: 3px;
+  margin-right: 1px;
+}
+
+/* Tactile press-down feedback on button press or matching physical keydown */
+button:active .kbd-3d,
+.kbd-3d.is-pressed {
+  transform: translateY(1.8px) scale(0.96);
+  filter: drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.4));
+}
+
+/* Make the bottom-right "Show Guide [H]" button align cleanly with its 3D H keycap */
+#btn-show-guide,
+#btn-hide-guide,
+#btn-topbar-hide-menu,
+#btn-artisan-show-menu,
+#btn-run-tutorial,
+#btn-ready-next,
+#btn-tut-finish {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }

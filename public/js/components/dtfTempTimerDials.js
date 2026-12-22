@@ -3,6 +3,8 @@
  * Supports smooth pointer-drag rotation for both temperature (°C) and time (sec).
  */
 
+import { uiIcon } from "./icons.js";
+
 const DTF_DIAL_CX = 96;
 const DTF_DIAL_CY = 96;
 const DTF_DIAL_R_ARC = 68;
@@ -54,8 +56,8 @@ export function createDtfTempTimerDials({ onTempChange, onSecChange, onOutsideDi
     outsideHandler = (e) => {
       if (!rootEl || rootEl.classList.contains("hidden")) return;
       if (rootEl.contains(e.target)) return;
-      // Ignore clicks on the reopen button itself so toggle behaves cleanly
-      if (e.target?.closest?.('[data-ng="press-dials-open"]')) return;
+      // Ignore clicks on the reopen button or bottom HUD action buttons so clicks aren't swallowed by re-render
+      if (e.target?.closest?.('[data-ng="press-dials-open"]') || e.target?.closest?.("#dtf-noguide-hud")) return;
       hide();
       onOutsideDismiss?.();
     };
@@ -111,7 +113,7 @@ export function createDtfTempTimerDials({ onTempChange, onSecChange, onOutsideDi
       </div>
 
       <div class="dtf-dial-card">
-        <div class="dtf-dial-title" id="dtf-dial-sec-title">⏱ タイマー</div>
+        <div class="dtf-dial-title" id="dtf-dial-sec-title">${uiIcon("timer", 14)} タイマー</div>
         <svg class="dtf-dial-svg" id="dtf-dial-sec-svg" viewBox="0 0 192 192" role="slider" aria-label="タイマー">
           <circle cx="${DTF_DIAL_CX}" cy="${DTF_DIAL_CY}" r="88" fill="#0f172a" stroke="#475569" stroke-width="4" />
           <circle cx="${DTF_DIAL_CX}" cy="${DTF_DIAL_CY}" r="80" fill="#1e293b" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
@@ -211,7 +213,7 @@ export function createDtfTempTimerDials({ onTempChange, onSecChange, onOutsideDi
     if (badgeEl) badgeEl.textContent = isPress ? "⬇ STEP 6 • ヒートプレス設定" : "🔥 STEP 5 • キュアオーブン設定";
     if (subEl) subEl.textContent = isPress ? "熱圧着の温度・秒数を設定" : "パウダー溶融の温度・秒数を設定";
     if (tempTitleEl) tempTitleEl.textContent = isPress ? "🌡 プレス温度" : "🌡 オーブン温度";
-    if (secTitleEl) secTitleEl.textContent = isPress ? "⏱ 圧着タイマー" : "⏱ 加熱タイマー";
+    if (secTitleEl) secTitleEl.innerHTML = isPress ? `${uiIcon("timer", 14)} 圧着タイマー` : `${uiIcon("timer", 14)} 加熱タイマー`;
 
     // --- 1. Temperature Knob ---
     const tFrac = (cfg.temp - cfg.tempMin) / Math.max(1, cfg.tempMax - cfg.tempMin);

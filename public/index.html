@@ -4,14 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SILKSCREEN STUDIO 3D — シルクスクリーン工房シミュレーター</title>
+    <link rel="preconnect" href="https://esm.sh" crossorigin />
+    <link rel="dns-prefetch" href="https://esm.sh" />
     <link rel="stylesheet" href="/styles.css" />
     <script type="importmap">
       {
         "imports": {
-          "three": "https://esm.sh/three@0.170.0"
+          "three": "https://esm.sh/three@0.170.0/es2022/three.mjs"
         }
       }
     </script>
+    <link rel="modulepreload" href="https://esm.sh/three@0.170.0/es2022/three.mjs" crossorigin />
+    <link rel="modulepreload" href="/js/app.js" />
+    <link rel="modulepreload" href="/js/scene.js" />
+    <link rel="modulepreload" href="/js/orders.js" />
+    <link rel="modulepreload" href="/js/artwork.js" />
+    <link rel="modulepreload" href="/js/audio.js" />
   </head>
   <body>
     <canvas id="studio-canvas" aria-label="3Dシルクスクリーン工房"></canvas>
@@ -114,7 +122,7 @@
 
     <!-- UV Exposure 92s Digital Timer Widget (Bottom-right right above guide pill) -->
     <div class="uv-timer-pill hidden" id="uv-timer-pill">
-      <span class="uv-timer-label">⏱ 92秒タイマー</span>
+      <span class="uv-timer-label"><span class="ui-icon-slot" data-icon="timer" data-icon-size="13"></span> 92秒タイマー</span>
       <strong class="uv-timer-val" id="uv-timer-val">88.0s</strong>
     </div>
 
@@ -248,13 +256,13 @@
             <strong>StudioMail</strong>
           </div>
           <div class="gm-search">🔍 &nbsp;メールを検索</div>
-          <div class="gm-header-icons">⚙ &nbsp; ☷ &nbsp; <span class="gm-avatar-me">工</span></div>
+          <div class="gm-header-icons"><span class="ui-icon-slot" data-icon="settings" data-icon-size="15"></span> &nbsp; <span class="ui-icon-slot" data-icon="grid" data-icon-size="15"></span> &nbsp; <span class="gm-avatar-me">工</span></div>
         </div>
 
         <!-- Gmail Workspace: Left Sidebar + Unified Single-Screen Mail & Estimate Thread -->
         <div class="gm-workspace" id="pc-mail-workspace">
           <aside class="gm-sidebar">
-            <div class="gm-compose-btn">✎ 作成</div>
+            <div class="gm-compose-btn"><span class="ui-icon-slot" data-icon="edit" data-icon-size="14"></span> 作成</div>
             <div class="gm-nav-item active"><span>📥 受信トレイ</span><strong>1</strong></div>
             <div class="gm-nav-item"><span>☆ スター付き</span></div>
             <div class="gm-nav-item"><span>🕒 スヌーズ中</span></div>
@@ -375,7 +383,7 @@
     <div class="ps-modal hidden" id="artisan-timeout-modal" role="dialog" aria-modal="true" aria-label="職人モード 時間切れ">
       <div class="uv-start-card" style="border-color:rgba(248,113,113,0.8);box-shadow:0 24px 70px rgba(153,27,27,0.6);">
         <div class="uv-start-badge" style="background:rgba(220,38,38,0.35);border-color:#f87171;color:#fecaca;">🔥 ARTISAN MODE • TIME UP</div>
-        <h3>⏱ 制限時間オーバー！</h3>
+        <h3><span class="ui-icon-slot" data-icon="timer" data-icon-size="18"></span> 制限時間オーバー！</h3>
         <p class="uv-start-desc" id="artisan-timeout-desc">
           この工程の制限時間が経過しました。職人モードでは素早く正確な判断が求められます！
         </p>
@@ -430,7 +438,10 @@
         <div class="order-section-head">
           <div class="order-section-title-row">
             <h2 class="section-heading" id="order-section-heading" style="margin:0;">案件を選ぶ（ボディ別）</h2>
-            <button class="craft-info-btn craft-info-title-btn" id="btn-title-craft-info" type="button" title="選択中モードの印刷方法・操作のコツ・用語集を開く"><span class="ui-icon-slot" data-icon="helpCircle" data-icon-size="14"></span> HELP</button>
+            <div class="order-section-title-actions">
+              <button class="about-app-btn" id="btn-open-about-app" type="button" title="このアプリの概要・できることを見る"><span class="ui-icon-slot" data-icon="info" data-icon-size="14"></span> このアプリとは？</button>
+              <button class="craft-info-btn craft-info-title-btn" id="btn-title-craft-info" type="button" title="選択中モードの印刷方法・操作のコツ・用語集を開く"><span class="ui-icon-slot" data-icon="helpCircle" data-icon-size="14"></span> HELP</button>
+            </div>
           </div>
           <div class="order-filter-bar" id="order-filter-bar" role="tablist" aria-label="ボディ絞り込み">
             <button class="order-filter-chip active" data-filter="all" type="button">すべて (10)</button>
@@ -485,9 +496,12 @@
           <div class="dev-entry-info">
             <span class="dev-pill">LOCAL DEV ONLY • 本番非表示</span>
             <strong><span class="ui-icon-slot" data-icon="flask" data-icon-size="14"></span> テストページ（全工程フリージャンプ）</strong>
-            <span class="dev-entry-desc">前の工程を完了していなくても、全15工程（サブ工程含む）をいつでも切り替え・テストできます。</span>
+            <span class="dev-entry-desc">シルクスクリーン／DTF のどちらかを選んで、そのまま全工程テスト画面へ一気にジャンプできます。</span>
           </div>
-          <button class="btn btn-uv" id="btn-open-dev-test" type="button">テストページを開く</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0;">
+            <button class="btn btn-primary" id="btn-open-dev-test" type="button">シルクテストを開く</button>
+            <button class="btn btn-uv" id="btn-open-dev-test-dtf" type="button">DTFテストを開く</button>
+          </div>
         </div>
       </div>
     </section>
@@ -496,7 +510,12 @@
     <div class="dev-bar hidden" id="dev-bar">
       <div class="dev-bar-head">
         <span class="dev-pill">🧪 DEV テストモード（本番非反映）</span>
+        <div class="dev-mode-switch" role="group" aria-label="テスト工法切替">
+          <button class="btn btn-primary btn-sm" id="dev-btn-mode-silk" type="button">シルク</button>
+          <button class="btn btn-ghost btn-sm" id="dev-btn-mode-dtf" type="button">DTF</button>
+        </div>
         <select id="dev-order-select" aria-label="テスト案件切替"></select>
+        <button class="btn btn-ghost btn-sm" id="dev-btn-reset" type="button" title="全工程の進捗を0%にリセット">↺ リセット</button>
         <button class="btn btn-ghost btn-sm" id="dev-btn-artisan" type="button">🔥 職人: OFF</button>
         <button class="btn btn-ghost btn-sm" id="dev-btn-exit" type="button">終了</button>
       </div>
@@ -610,6 +629,39 @@
             <button class="btn btn-ok btn-full" id="btn-start-custom-craft" type="button" disabled style="margin-top:auto;">
               先に画像ファイルを選択してください
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- About App Modal -->
+    <div class="modal hidden" id="about-app-modal" role="dialog" aria-modal="true" aria-labelledby="about-app-title">
+      <div class="modal-card" style="width:min(620px,94vw);">
+        <div class="modal-head">
+          <h2 id="about-app-title" style="margin:0;"><span class="ui-icon-slot" data-icon="info" data-icon-size="18"></span> SILKSCREEN STUDIO 3D とは？</h2>
+          <button class="btn btn-ghost btn-sm" id="btn-close-about-app" type="button">閉じる</button>
+        </div>
+        <div class="about-app-body">
+          <p class="about-app-lead">
+            <strong>SILKSCREEN STUDIO 3D</strong> は、アパレルプリント工房のリアルな現場工程をブラウザ上の 3D 空間で体験できるクラフトシミュレーターです。
+          </p>
+          <div class="about-app-grid">
+            <div class="about-app-item">
+              <strong><span class="ui-icon-slot" data-icon="layers" data-icon-size="15"></span> シルクスクリーン工程</strong>
+              <p>見積もり交渉・ベクター版下・22.5cmフィルム貼り・UV露光・水洗い現像・スキージ手刷り・各種乾燥機・片付け＆梱包まで全8工程を体験できます。</p>
+            </div>
+            <div class="about-app-item">
+              <strong><span class="ui-icon-slot" data-icon="printer" data-icon-size="15"></span> DTFプリント工程</strong>
+              <p>製版不要の最新フルカラー転写方式。データ検品・フィルム出力・パウダー定着＆硬化・ヒートプレス熱圧着・フィルム剥がしまで全9工程を再現。</p>
+            </div>
+            <div class="about-app-item">
+              <strong><span class="ui-icon-slot" data-icon="flame" data-icon-size="15"></span> 選べるプレイモード</strong>
+              <p>初めての方向けの「チュートリアル」、じっくり遊べる「通常モード」、ガイドなし・制限時間付きの上級者向け「職人モード」を切り替えられます。</p>
+            </div>
+            <div class="about-app-item">
+              <strong><span class="ui-icon-slot" data-icon="upload" data-icon-size="15"></span> オリジナル制作＆評判</strong>
+              <p>手持ち画像のインポート制作や作品ギャラリー鑑賞に加え、納品スコアに応じて「工房の評判ゲージ」や全国ランキングが変動します。</p>
+            </div>
           </div>
         </div>
       </div>

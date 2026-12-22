@@ -31,13 +31,31 @@ import { createBottomProgressGauge } from "./components/bottomProgressGauge.js";
 import { createFlashClockTimer } from "./components/flashClockTimer.js";
 import { createCraftGuideModal } from "./components/craftGuideModal.js";
 import { uiIcon, orderAvatarIcon, hydrateIcons } from "./components/icons.js";
+import { initKeycapEnhancer } from "./components/keycapIcons.js";
 import { renderDryingStage } from "./stages/drying.js";
 import { renderQuoteStage } from "./stages/quote.js";
 import { renderVectorStage } from "./stages/vector.js";
 import { renderResultStage } from "./stages/result.js";
 import { computeFinalAssessment } from "./scoring.js";
 import { renderHandInkPaletteUI, renderPanelInkSelectUI } from "./inkSelect.js";
-import { playReadyPing, playClearChime, startSprayGlueSfx, stopSprayGlueSfx } from "./audio.js";
+import {
+  playReadyPing,
+  playClearChime,
+  startSprayGlueSfx,
+  stopSprayGlueSfx,
+  stopAllLoopSfx,
+  startUvExposureSfx,
+  stopUvExposureSfx,
+  startDryerLoopSfx,
+  stopDryerLoopSfx,
+  playInkStirSfx,
+  playSpatulaScrapeSfx,
+  playSqueegeeFloodSfx,
+  playSqueegeePullSfx,
+  playWetRagSwipeSfx,
+  playMaskingTapeSfx,
+  playPackActionSfx,
+} from "./audio.js";
 import { DEV_STAGES, createDevTools } from "./devTools.js";
 import { DTF_DEV_ORDERS } from "./dtfRules.js";
 import { createDtfTestController } from "./stages/dtfController.js";
@@ -215,6 +233,9 @@ const lbList = document.getElementById("lb-list");
 const lbSource = document.getElementById("lb-source");
 const lbTabGlobal = document.getElementById("lb-tab-global");
 const lbTabMine = document.getElementById("lb-tab-mine");
+const btnOpenAboutApp = document.getElementById("btn-open-about-app");
+const aboutAppModal = document.getElementById("about-app-modal");
+const btnCloseAboutApp = document.getElementById("btn-close-about-app");
 const btnOpenProfile = document.getElementById("btn-open-profile");
 const profileModal = document.getElementById("profile-modal");
 const btnCloseProfile = document.getElementById("btn-close-profile");
@@ -582,23 +603,57 @@ function resetMaskIdleHintTimer() {
 
 function updateMiniStatus() {
   if (!game.guideHidden || !game.order) return;
-  if (game.step === "emulsion" && game.mountSubstep === "tape") {
+  if (game.step === "emulsion" && game.mountSubstep === "mark") {
+    const topOk = game.topMarkCm != null;
+    const botOk = game.bottomMarkCm != null;
+    miniStatusText.textContent = `22.5cm印付け: 上辺 ${topOk ? "✓済" : "未"} / 下辺 ${botOk ? "✓済" : "未"} • 赤い22.5cmの印をクリック`;
+  } else if (game.step === "emulsion" && game.mountSubstep === "tape") {
     const targetX = (((game.topMarkCm ?? 22.5) + (game.bottomMarkCm ?? 22.5)) / 2 - 22.5) / 8;
     const errXmm = Math.round(Math.abs(game.filmOffsetX - targetX) * 32);
     const errYmm = Math.round(Math.abs(game.filmOffsetY) * 24);
     const score = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
     miniStatusText.textContent = `フィルム合わせ: 左右 ${errXmm}mm / 上下 ${errYmm}mm (${score}%) • ドラッグ/矢印移動 • Enter貼付`;
+  } else if (game.step === "exposure") {
+    const w = game.exposureWeights || {};
+    const placed = (w.sponge ? 1 : 0) + (w.plate ? 1 : 0) + (w.tank ? 1 : 0);
+    if (game.exposureRunning) {
+      miniStatusText.textContent = "UV露光中 • 92.0秒の緑ゾーンで Space / Enter 停止！";
+    } else if (placed < 3) {
+      miniStatusText.textContent = `UV露光準備: おもり設置 ${placed}/3 • 机の下の①スポンジ→②鉄板→③水タンクを順にクリック`;
+    } else {
+      miniStatusText.textContent = "おもり設置完了！3Dの「⚡UV露光SW」をクリックして開始";
+    }
+  } else if (game.step === "exposure2") {
+    miniStatusText.textContent = game.exposureRunning
+      ? "2回目UV露光中 • 92.0秒の緑ゾーンで Space / Enter 停止！"
+      : "2回目UV露光（おもり不要） • 3Dの「⚡UV露光SW」をクリック（またはSpace）";
+  } else if (game.step === "washout" && game.washSubstep === "rub") {
+    const pct = game.washTargetCells > 0 ? Math.min(100, Math.round((game.washClearedCells / game.washTargetCells) * 100)) : 0;
+    miniStatusText.textContent = game.artisanMode
+      ? "現像（水洗い） • 版の上を濡れ雑巾でドラッグして洗い流そう"
+      : `現像（水洗い）: ${pct}%（目安 85%） • 版の上をドラッグして洗い流そう`;
   } else if (game.step === "print" && game.printSubstep === "reg") {
     const errXmm = Math.round(Math.abs(game.screenRegX) * 32);
     const errYmm = Math.round(Math.abs(game.screenRegY) * 24);
     const score = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
     miniStatusText.textContent = `版位置: 左右 ${errXmm}mm / 上下 ${errYmm}mm (${score}%) • ドラッグ/矢印移動 • Enter確定`;
+  } else if (game.step === "print" && game.printSubstep === "glue") {
+    miniStatusText.textContent = game.artisanMode
+      ? "スプレーのり塗布 • プラテン全体をドラッグして均一に噴霧"
+      : `スプレーのり塗布: ${Math.round(game.gluePct)}%（目安 80%） • プラテン全体をドラッグして噴霧`;
   } else if (game.step === "print" && game.printSubstep === "fabric") {
     const errMm = Math.round(Math.hypot(game.garmentX, game.garmentY) * 28);
     const score = Math.max(40, Math.min(100, 100 - errMm * 3));
     const modeLabel = game.fabricTool === "square" ? "📐曲尺で確認中" : "✋生地を移動中";
     const measureStr = game.squareChecked ? `ズレ ${errMm}mm (${score}%)` : "曲尺を動かして確認しよう";
     miniStatusText.textContent = `${modeLabel} • ${measureStr} • ドラッグ/矢印移動 • Space切替 • Enter確定`;
+  } else if (game.step === "print" && game.printSubstep === "squeegee" && !game.sqInspecting) {
+    const totalG = game.order?.garmentsToPrint || 2;
+    const curG = Math.min(totalG, (game.printedCount || 0) + 1);
+    miniStatusText.textContent =
+      game.strokeNum === 1 && (game.inkFloodCount || 0) < 2 && (game.squeegeeMaxV || 0) < 0.12
+        ? `スキージ準備 (${curG}/${totalG}着目) • まずインク馴染ませ (${game.inkFloodCount || 0}/2回 • F)`
+        : `スキージ印刷: ${curG}/${totalG}着目 • ストローク ${game.strokeNum}/2 • 上から下へゆっくりドラッグ`;
   } else if (game.step === "cleanup" && game.cleanupSubstep === "scrape") {
     miniStatusText.textContent = `余剰インク回収: ${Math.round(game.inkScraped)}%（画面のインクをすべて回収しよう）`;
   } else if (game.step === "washout" && game.washSubstep === "dry") {
@@ -888,6 +943,7 @@ function startOrder(order, isTutorialMode = false) {
 
   orderBadge.textContent = `${order.clientAvatar} ${order.title}（${order.inkTypeLabel} / ${order.thicknessLabel}）`;
   titleOverlay.classList.add("hidden");
+  studio.setPaused?.(false);
   setGuideHidden(false);
   startHourlyTicker();
 
@@ -1897,6 +1953,7 @@ function updateToolSwitchBar() {
         studio.setMaskingHintSlot(null);
       });
       btn.addEventListener("click", () => {
+        if (!game.maskingSlots[key]) playMaskingTapeSfx();
         game.maskingSlots[key] = true;
         studio.setMaskingHintSlot(null);
         drawWashoutSubstep();
@@ -2189,18 +2246,31 @@ function updateToolSwitchBar() {
   } else if (
     game.step === "print" &&
     game.printSubstep === "squeegee" &&
-    !game.sqInspecting &&
-    game.strokeNum === 1 &&
-    game.squeegeeMaxV < 0.12
+    !game.sqInspecting
   ) {
+    const totalG = game.order?.garmentsToPrint || 2;
+    const curG = Math.min(totalG, (game.printedCount || 0) + 1);
+    const pct = Math.min(100, Math.round(((game.squeegeeMaxV || 0) / 0.84) * 100));
     toolSwitchBar.classList.remove("hidden");
-    toolSwitchBar.innerHTML = `
-      <button class="btn ${game.inkFloodCount >= 1 ? "btn-ok" : "btn-ghost"}" id="ts-sq-flood" type="button">
-        ${game.inkFloodCount >= 1 ? "✓ " : "🖌 "}手前に倒して戻す（インク馴染ませ ${game.inkFloodCount}/2回 • F）
-      </button>
-      <span style="font-size:10.5px;color:#fde68a;padding:0 6px;font-weight:700;">3DスキージをクリックでもOK</span>
-    `;
-    toolSwitchBar.querySelector("#ts-sq-flood").addEventListener("click", performSqueegeeFloodTilt);
+    if (game.strokeNum === 1 && game.inkFloodCount < 2 && game.squeegeeMaxV < 0.12) {
+      toolSwitchBar.innerHTML = `
+        <button class="btn ${game.inkFloodCount >= 1 ? "btn-ok" : "btn-ghost"}" id="ts-sq-flood" type="button">
+          ${game.inkFloodCount >= 1 ? "✓ " : "🖌 "}手前に倒して戻す（インク馴染ませ ${game.inkFloodCount}/2回 • F）
+        </button>
+        <span style="font-size:10.5px;color:#fde68a;padding:0 6px;font-weight:700;">3DスキージをクリックでもOK</span>
+      `;
+      toolSwitchBar.querySelector("#ts-sq-flood").addEventListener("click", performSqueegeeFloodTilt);
+    } else {
+      const progText = game.artisanMode ? "" : `（進捗 ${pct}%）`;
+      toolSwitchBar.innerHTML = `
+        <span style="font-size:12px;color:#7dd3fc;padding:2px 8px;font-weight:800;">
+          🖨 ${curG}/${totalG}着目 • ストローク ${game.strokeNum}/2${progText}
+        </span>
+        <span style="font-size:11px;color:#fde68a;padding:2px 6px;font-weight:700;">
+          ⬇ 版の上から下へゆっくりドラッグして刷ろう
+        </span>
+      `;
+    }
   } else if (game.step === "cleanup" && game.cleanupSubstep === "tidy") {
     toolSwitchBar.classList.remove("hidden");
     toolSwitchBar.innerHTML = `
@@ -2244,7 +2314,7 @@ function escapeHtml(str) {
 function cleanupActiveStage() {
   stopExposureTimer();
   stopDryerTimer();
-  stopSprayGlueSfx();
+  stopAllLoopSfx();
   flashClockTimer.hide();
   craftGuideModal.close();
   clearStageReady();
@@ -2261,6 +2331,8 @@ function cleanupActiveStage() {
   game.sqWaitRelease = false;
   game.pointerDown = false;
   game.fabricDragAnchor = null;
+  game.flashDragging = false;
+  game.flashDragProgress = 0;
   game.tidyDragging = false;
   game.hpDragMode = null;
   game.hpCarryProgress = 0;
@@ -2269,6 +2341,7 @@ function cleanupActiveStage() {
   game.dryRunning = false;
   game.dryMenuExpanded = false;
   game._lastInkApplyU = null;
+  game.lastRagSwipe = null;
   bottomProgressGauge?.hide?.();
   if (pcQuoteModal) pcQuoteModal.classList.add("hidden");
   if (activePcQuoteKeyHandler) {
@@ -2278,6 +2351,7 @@ function cleanupActiveStage() {
   if (psModal) psModal.classList.add("hidden");
   if (tutOverlay) tutOverlay.classList.add("hidden");
   if (typeof uvStartDialog !== "undefined" && uvStartDialog) uvStartDialog.classList.add("hidden");
+  if (typeof aboutAppModal !== "undefined" && aboutAppModal) aboutAppModal.classList.add("hidden");
   if (typeof profileModal !== "undefined" && profileModal) profileModal.classList.add("hidden");
   if (typeof authModal !== "undefined" && authModal) authModal.classList.add("hidden");
   if (typeof closeHeaderStudioEdit === "function" && headerStudioNameInput && !headerStudioNameInput.classList.contains("hidden")) {
@@ -2319,7 +2393,7 @@ function goToStep(step) {
 
 let openPcQuoteAppFn = null;
 
-function renderQuoteStep() {
+function renderQuoteStep({ onAccepted } = {}) {
   renderQuoteStage({
     game,
     studio,
@@ -2344,6 +2418,7 @@ function renderQuoteStep() {
     setOpenPcQuoteAppFn: (fn) => {
       openPcQuoteAppFn = fn;
     },
+    onAccepted,
   });
 }
 
@@ -2504,6 +2579,7 @@ function confirmFilmMount() {
 /* ---------------- STEP 4: UV EXPOSURE ---------------- */
 
 function stopExposureTimer() {
+  const wasRunning = Boolean(game.exposureRunning || game.exposureTimerId);
   if (game.exposureTimerId) {
     clearInterval(game.exposureTimerId);
     game.exposureTimerId = null;
@@ -2511,6 +2587,7 @@ function stopExposureTimer() {
   game.exposureRunning = false;
   studio.state.uvIntensity = 0;
   studio.state.lidClosed = false;
+  stopUvExposureSfx(wasRunning);
 }
 
 /**
@@ -2533,6 +2610,7 @@ function startPrecisionUVExposureTimer({
   }
   const startedAtMs = performance.now();
   game.exposureSec = startSec;
+  startUvExposureSfx();
   game.exposureTimerId = setInterval(() => {
     game.exposureSec = startSec + Math.max(0, (performance.now() - startedAtMs) / 1000);
     const p = Math.min(100, ((game.exposureSec - startSec) / spanSec) * 100);
@@ -3024,6 +3102,7 @@ function drawWashoutSubstep() {
       b.className = `btn btn-sm ${done ? "btn-ok" : "btn-ghost"}`;
       b.textContent = done ? `✓ ${text}` : text;
       b.addEventListener("click", () => {
+        if (!game.maskingSlots[key]) playMaskingTapeSfx();
         game.maskingSlots[key] = true;
         drawWashoutSubstep();
       });
@@ -3203,8 +3282,25 @@ function renderPostExposureSubstep() {
   drawPostExpUI();
 }
 
+function computeRagSwipeSpeed(hit) {
+  const now = performance.now();
+  const prev = game.lastRagSwipe;
+  game.lastRagSwipe = { u: hit.u, v: hit.v, t: now };
+  if (!prev || now - prev.t > 240) {
+    // Initial contact stroke
+    return 0.48;
+  }
+  const dist = Math.hypot(hit.u - prev.u, hit.v - prev.v);
+  if (dist < 0.0022) return 0;
+  const dtSec = Math.max(0.012, (now - prev.t) / 1000);
+  const uvPerSec = dist / dtSec;
+  return Math.max(0.2, Math.min(1.32, uvPerSec * 0.42));
+}
+
 function handleWetRagWashout(hit) {
   studio.setRagUV(hit.u, hit.v, true);
+  const swipeSpeed = computeRagSwipeSpeed(hit);
+  if (swipeSpeed > 0) playWetRagSwipeSfx(swipeSpeed);
 
   const mctx = studio.meshCanvas.getContext("2d");
   const cx = hit.u * ART_SIZE;
@@ -3242,6 +3338,7 @@ function handleWetRagWashout(hit) {
 
   const pct = game.washTargetCells > 0 ? Math.min(100, Math.round((game.washClearedCells / game.washTargetCells) * 100)) : 100;
   game.scores.washout = pct;
+  updateMiniStatus();
   const pctEl = panel.querySelector("#wo-pct");
   if (pctEl) {
     pctEl.textContent = `${pct}%`;
@@ -3583,6 +3680,7 @@ function handleGlueSprayDrag(hit) {
 
   game.gluePct = Math.min(100, Math.round((game.glueCovered / (G * G)) * 100));
   const pct = game.gluePct;
+  updateMiniStatus();
   const el = panel.querySelector("#gl-pct");
   if (el) {
     el.textContent = `${pct}%`;
@@ -3787,29 +3885,29 @@ function renderPackSubstep() {
     if (pk.mode === "hanger") {
       if (pk.hungCount < 2) {
         pk.hungCount++;
-        playReadyPing();
+        playPackActionSfx("fold");
         redrawPackUI();
       }
     } else {
       if (action === "open_bag" && !pk.bagOpened) {
         pk.bagOpened = true;
-        playReadyPing();
+        playPackActionSfx("open_bag");
         redrawPackUI();
       } else if (action === "fold" && pk.bagOpened && !pk.folded) {
         pk.folded = true;
-        playReadyPing();
+        playPackActionSfx("fold");
         redrawPackUI();
       } else if (action === "slide" && pk.folded && !pk.slidIn) {
         pk.slidIn = true;
-        playReadyPing();
+        playPackActionSfx("slide");
         redrawPackUI();
       } else if (action === "box" && pk.slidIn && !pk.boxed) {
         pk.boxed = true;
-        playReadyPing();
+        playPackActionSfx("box");
         redrawPackUI();
       } else if (action === "tape" && pk.boxed && !pk.taped) {
         pk.taped = true;
-        playReadyPing();
+        playPackActionSfx("tape");
         redrawPackUI();
       } else if (action === "next") {
         if (!pk.bagOpened) handlePackAction("open_bag");
@@ -3858,7 +3956,7 @@ function performSqueegeeFloodTilt() {
   mctx.fillRect(36, 40, ART_SIZE - 72, 90);
   mctx.globalAlpha = 1;
   studio.refreshMeshTexture();
-  playReadyPing();
+  playSqueegeeFloodSfx();
 
   renderSqueegeeStageUI();
   updateToolSwitchBar();
@@ -4437,6 +4535,7 @@ function handleSqueegeeDrag(hit, now) {
 
     game.squeegeeMaxV = v;
     studio.setSqueegeeProgress(v);
+    playSqueegeePullSfx(Math.min(1.3, (speed || 2.5) / 5.0));
 
     const pct = Math.round(v * 100);
     sqHudPct.textContent = `${pct}%`;
@@ -4449,6 +4548,8 @@ function handleSqueegeeDrag(hit, now) {
       sqEl.textContent = `${pct}%`;
       panel.querySelector("#bar-sq").style.width = `${pct}%`;
     }
+    updateMiniStatus();
+    updateToolSwitchBar();
 
     // Finish reprint stroke -> lift arm back up to inspect & clear faded issue!
     if (game.sqReprinting && pct >= 92) {
@@ -4749,6 +4850,8 @@ function drawCleanupSubstep() {
 
 function handleScrapeDrag(hit) {
   studio.setSpatulaUV(hit.u, hit.v);
+  const scrapeSpeed = computeRagSwipeSpeed(hit);
+  if (scrapeSpeed > 0) playSpatulaScrapeSfx(scrapeSpeed, "scrape");
 
   // Erase ONLY from the wet ink residue layer — the emerald emulsion plate underneath stays 100% intact!
   if (game.inkResidueCanvas) {
@@ -4796,6 +4899,8 @@ function handleScrapeDrag(hit) {
 
 function handleCleanupRagWash(hit) {
   studio.setRagUV(hit.u, hit.v, true);
+  const swipeSpeed = computeRagSwipeSpeed(hit);
+  if (swipeSpeed > 0) playWetRagSwipeSfx(swipeSpeed);
 
   // Wipe remaining thin ink film (and any residue) off the plate, revealing the clean emerald emulsion underneath!
   const wipeLayer = (canvas, alpha) => {
@@ -4883,6 +4988,7 @@ function handlePlateDryAction(hit) {
       ? "💧 湿っている箇所を発見！ドライヤー（Space切替）で乾かそう"
       : "ここはサラサラに乾いています";
   } else {
+    startDryerLoopSfx("hairdryer");
     // Check along the full visible wind stream segment (from nozzle/cursor out to the wind ribbon tip)
     const x0 = hit.u + 0.02;
     const y0 = hit.v;
@@ -4963,6 +5069,7 @@ function handlePointerAction(clientX, clientY) {
     const platenHit = studio.raycastPlaten(clientX, clientY);
     if (!platenHit) return;
     studio.setHandDryerUV(platenHit.u, platenHit.v, true);
+    startDryerLoopSfx(game.selectedDryerId === "heatgun" ? "heatgun" : "hairdryer");
 
     const G = 12;
     const rCells = 1.85;
@@ -5074,6 +5181,8 @@ function handlePointerAction(clientX, clientY) {
           game.inkStirAngle += delta;
           game.inkStirPct = Math.min(100, game.inkStirPct + (delta / (Math.PI * 2)) * 34);
           studio.setSpatulaStir(game.inkStirAngle);
+          const stirSpeed = Math.max(0.28, Math.min(1.32, delta * 6.5));
+          playInkStirSfx(stirSpeed);
         }
       }
       game.lastStirPointerAngle = ang;
@@ -5112,8 +5221,13 @@ function handlePointerAction(clientX, clientY) {
       const prevU = typeof game._lastInkApplyU === "number" ? game._lastInkApplyU : hit.u;
       const du = hit.u - prevU;
       const dragDir = Math.abs(du) > 0.003 ? Math.sign(du) : 0;
+      const isInitialTouch = typeof game._lastInkApplyU !== "number";
       game._lastInkApplyU = hit.u;
       studio.setSpatulaInkEdge(hit.u, true);
+      if (isInitialTouch || Math.abs(du) >= 0.0018) {
+        const spreadSpeed = isInitialTouch ? 0.55 : Math.max(0.24, Math.min(1.3, Math.abs(du) * 18));
+        playSpatulaScrapeSfx(spreadSpeed, "apply");
+      }
       const idx = Math.max(0, Math.min(9, Math.floor(hit.u * 10)));
       game.inkEdgeSegments[idx] = Math.min(1, game.inkEdgeSegments[idx] + 0.52);
       // Spread ink further ahead in the direction the spatula is gliding!
@@ -5205,6 +5319,7 @@ function handlePointerAction(clientX, clientY) {
 
   const hit = studio.raycastScreen(clientX, clientY);
   if (!hit) {
+    game.lastRagSwipe = null;
     studio.setRagUV(0.5, 0.5, false);
     return;
   }
@@ -5242,10 +5357,17 @@ canvas.addEventListener("pointerdown", (e) => {
   } else {
     game.sqClickDown = null;
   }
-  if (game.step === "quote" && openPcQuoteAppFn) {
+  if ((game.step === "quote" || game.step === "dtf_quote") && openPcQuoteAppFn) {
     const pcHit = studio.raycastPC(e.clientX, e.clientY);
     if (pcHit) {
       openPcQuoteAppFn();
+      return;
+    }
+  }
+  if (game.step === "dtf_rip" && dtfCtrl?.openRipPcModal) {
+    const pcHit = studio.raycastPC(e.clientX, e.clientY);
+    if (pcHit) {
+      dtfCtrl.openRipPcModal();
       return;
     }
   }
@@ -5287,6 +5409,15 @@ canvas.addEventListener("pointerdown", (e) => {
   }
   if (game.step === "print" && game.printSubstep === "dry" && game.selectedDryerId === "flash" && handleFlashActionFn) {
     if (studio.raycastFlashDryer(e.clientX, e.clientY)) {
+      if (!studio.state?.flashOverPlaten && !game.dryRunning) {
+        game.flashDragging = true;
+        game.flashDragStartX = e.clientX;
+        game.flashDragProgress = 0;
+        game.pointerDown = true;
+        studio.setFlashDragProgress(0.03, true);
+        canvas.style.cursor = "grabbing";
+        return;
+      }
       handleFlashActionFn("click3d");
       return;
     }
@@ -5347,6 +5478,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (game.step === "washout" && game.washSubstep === "mask") {
     const maskKey = studio.raycastMaskingSlot(e.clientX, e.clientY);
     if (maskKey) {
+      if (!game.maskingSlots[maskKey]) playMaskingTapeSfx();
       game.maskingSlots[maskKey] = true;
       drawWashoutSubstep();
       return;
@@ -5457,6 +5589,21 @@ window.addEventListener("pointermove", (e) => {
   }
   if (!game.pointerDown) return;
 
+  if (game.flashDragging && game.step === "print" && game.printSubstep === "dry" && game.selectedDryerId === "flash") {
+    const dxLeft = (game.flashDragStartX ?? e.clientX) - e.clientX;
+    const progress = Math.max(0, Math.min(1, dxLeft / 240));
+    game.flashDragProgress = progress;
+    studio.setFlashDragProgress(progress, true);
+    if (progress >= 0.85 && handleFlashActionFn) {
+      game.flashDragging = false;
+      game.pointerDown = false;
+      canvas.style.cursor = "";
+      playReadyPing();
+      handleFlashActionFn("move");
+    }
+    return;
+  }
+
   // Drag substitution for keyboard arrow/WASD alignment stages (smooth relative drag!)
   const dcx = e.clientX - game.lastClientX;
   const dcy = e.clientY - game.lastClientY;
@@ -5514,6 +5661,19 @@ window.addEventListener("pointerup", (e) => {
       performSqueegeeFloodTilt();
     }
   }
+  if (game.flashDragging) {
+    game.flashDragging = false;
+    canvas.style.cursor = "";
+    if (!studio.state?.flashOverPlaten) {
+      if ((game.flashDragProgress || 0) >= 0.55 && handleFlashActionFn) {
+        playReadyPing();
+        handleFlashActionFn("move");
+      } else {
+        game.flashDragProgress = 0;
+        studio.setFlashDragProgress(0, false);
+      }
+    }
+  }
   if (game.hpDragMode) {
     const mode = game.hpDragMode;
     game.hpDragMode = null;
@@ -5541,9 +5701,12 @@ window.addEventListener("pointerup", (e) => {
   game.pointerDown = false;
   game.sqWaitRelease = false;
   game.lastStirPointerAngle = null;
+  game.lastRagSwipe = null;
+  game._lastInkApplyU = null;
   studio.setRagUV(0.5, 0.5, false);
   studio.setSprayMist(false);
   stopSprayGlueSfx();
+  stopDryerLoopSfx();
   if (game.hairDryActive) {
     studio.setHandDryerUV(0.5, 0.5, false);
   }
@@ -5939,6 +6102,7 @@ function showTitleOverlay() {
   setHint("");
   orderBadge.textContent = "工房待機中";
   titleOverlay.classList.remove("hidden");
+  studio.setPaused?.(true);
   setGuideHidden(false);
   updateFlipSquareBtn();
   updateToolSwitchBar();
@@ -6001,6 +6165,20 @@ async function refreshAuthState() {
   }
   renderAuthUI();
   renderReputationUI();
+}
+
+if (btnOpenAboutApp) {
+  btnOpenAboutApp.addEventListener("click", () => {
+    aboutAppModal?.classList.remove("hidden");
+  });
+}
+if (btnCloseAboutApp) {
+  btnCloseAboutApp.addEventListener("click", () => aboutAppModal?.classList.add("hidden"));
+}
+if (aboutAppModal) {
+  aboutAppModal.addEventListener("click", (ev) => {
+    if (ev.target === aboutAppModal) aboutAppModal.classList.add("hidden");
+  });
 }
 
 if (btnOpenProfile) {
@@ -6134,6 +6312,9 @@ const dtfCtrl =
         studio,
         showTitleOverlay,
         setGuideHidden,
+        playStepClearEffect,
+        playReadyPing,
+        renderUnifiedQuoteStage: (onAccepted) => renderQuoteStep({ onAccepted }),
         onOpenCraftGuide: (mode, currentStep) => {
           craftGuideModal.open({ mode, currentStep });
         },
@@ -6332,7 +6513,9 @@ if (btnArtisanShowMenu) {
 }
 
 hydrateIcons(document);
+if (typeof initKeycapEnhancer === "function") initKeycapEnhancer();
 renderOrderSelection();
 renderReputationUI();
+studio.setPaused?.(true);
 initLocalDevTools();
 showTitleOverlay();
