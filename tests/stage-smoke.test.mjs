@@ -29,6 +29,11 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
   const scoringCode = fs.readFileSync(path.join(ROOT, "public/js/scoring.js"), "utf8");
   const audioCode = fs.readFileSync(path.join(ROOT, "public/js/audio.js"), "utf8");
   const inkSelectCode = fs.readFileSync(path.join(ROOT, "public/js/inkSelect.js"), "utf8");
+  const iconsCode = fs.readFileSync(path.join(ROOT, "public/js/components/icons.js"), "utf8");
+  const craftGuideCode = fs.readFileSync(path.join(ROOT, "public/js/components/craftGuideModal.js"), "utf8");
+  const dtfDialsCode = fs.readFileSync(path.join(ROOT, "public/js/components/dtfTempTimerDials.js"), "utf8");
+  const dtfRulesCode = fs.readFileSync(path.join(ROOT, "public/js/dtfRules.js"), "utf8");
+  const dtfControllerCode = fs.readFileSync(path.join(ROOT, "public/js/stages/dtfController.js"), "utf8");
   const devToolsCode = fs.readFileSync(path.join(ROOT, "public/js/devTools.js"), "utf8");
   const collectionModalCode = fs.readFileSync(path.join(ROOT, "public/js/collectionModal.js"), "utf8");
   const dryingCode = fs.readFileSync(path.join(ROOT, "public/js/stages/drying.js"), "utf8");
@@ -169,6 +174,11 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
       scoringCode,
       audioCode,
       inkSelectCode,
+      iconsCode,
+      craftGuideCode,
+      dtfRulesCode,
+      dtfDialsCode,
+      dtfControllerCode,
       devToolsCode,
       collectionModalCode,
       dryingCode,
@@ -206,6 +216,5 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
     assert.equal(elMap.get("uv-start-dialog").classList.contains("hidden"), true);
     assert.equal(elMap.get("collection-modal").classList.contains("hidden"), true);
     assert.equal(elMap.get("import-modal").classList.contains("hidden"), true);
-    assert.equal(elMap.get("custom-mode-modal").classList.contains("hidden"), true);
   }
 });

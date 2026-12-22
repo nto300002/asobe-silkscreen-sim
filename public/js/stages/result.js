@@ -109,7 +109,7 @@ export function renderResultStage({
     <div class="card-box">
       <div class="score-grid">
         <span>ベクター版下・トンボ (20%)</span><strong>${game.scores.vector} 点</strong>
-        <span>製版（フィルム貼り・露光・雑巾現像 30%)</span><strong>${plateScore} 点</strong>
+        <span>製版（フィルム貼り・露光・現像 30%)</span><strong>${plateScore} 点</strong>
         <span>回転台印刷・乾燥定着 (35%)${dryBadgeHtml}</span><strong>${game.scores.print} 点</strong>
         <span>片付け・雑巾版洗い (15%)</span><strong>${game.scores.cleanup} 点</strong>
         ${strictness > 1.02 ? `<span>高単価による厳格査定補正</span><strong style="color:#fde047;">素点 ${rawTotalScore}点 → ${totalScore}点（${strictness}倍）</strong>` : ""}

@@ -67,7 +67,6 @@ export function createCollectionController({
   const impInkWaterBtn = document.getElementById("imp-ink-water");
   const impInkColors = document.getElementById("imp-ink-colors");
   const btnStartCustomCraft = document.getElementById("btn-start-custom-craft");
-  const customModeModal = document.getElementById("custom-mode-modal");
 
   const colStageWrap = document.getElementById("col-stage-wrap");
   const col3dCanvas = document.getElementById("col-3d-canvas");
@@ -423,26 +422,13 @@ export function createCollectionController({
   document.getElementById("btn-col-zoom-out")?.addEventListener("click", () => colModelViewer?.adjustZoom(0.42));
   document.getElementById("btn-col-zoom-full")?.addEventListener("click", () => colModelViewer?.setZoom(3.45));
 
-  document.getElementById("btn-open-custom-mode")?.addEventListener("click", () => {
-    customModeModal?.classList.remove("hidden");
-  });
-  document.getElementById("btn-close-custom-mode")?.addEventListener("click", () => {
-    customModeModal?.classList.add("hidden");
-  });
-
-  document.getElementById("btn-open-collection")?.addEventListener("click", () => {
-    customModeModal?.classList.add("hidden");
-    openCollectionModal();
-  });
+  document.getElementById("btn-open-collection")?.addEventListener("click", openCollectionModal);
   document.getElementById("btn-close-col")?.addEventListener("click", closeCollectionModal);
   document.getElementById("btn-col-to-import")?.addEventListener("click", () => {
     closeCollectionModal();
     openImportModal();
   });
-  document.getElementById("btn-open-import")?.addEventListener("click", () => {
-    customModeModal?.classList.add("hidden");
-    openImportModal();
-  });
+  document.getElementById("btn-open-import")?.addEventListener("click", openImportModal);
   document.getElementById("btn-close-imp")?.addEventListener("click", () => importModal?.classList.add("hidden"));
 
   impFileInput?.addEventListener("change", (e) => {
@@ -559,7 +545,6 @@ export function createCollectionController({
   function hideAllModals() {
     closeCollectionModal();
     importModal?.classList.add("hidden");
-    customModeModal?.classList.add("hidden");
   }
 
   return {

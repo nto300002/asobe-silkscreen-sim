@@ -4,6 +4,136 @@
  */
 import * as THREE from "three";
 
+/**
+ * Generates a realistic corrugated kraft cardboard CanvasTexture:
+ * - Natural unbleached kraft base with organic paper mottling
+ * - Subtle B-flute horizontal corrugation rib highlights/shadows
+ * - Recycled wood-pulp fibers & speckles
+ * - Edge crease shading + optional Japanese care stamps (天地無用 / 水濡れ厳禁)
+ */
+function createCorrugatedKraftTexture(baseHex, { isInner = false, withCareMarks = false } = {}) {
+  const can = document.createElement("canvas");
+  can.width = 512;
+  can.height = 512;
+  const ctx = can.getContext("2d");
+  if (!ctx) return null;
+
+  // Base kraft gradient
+  const grad = ctx.createLinearGradient(0, 0, 512, 512);
+  if (isInner) {
+    grad.addColorStop(0, "#9c7344");
+    grad.addColorStop(0.5, baseHex);
+    grad.addColorStop(1, "#825d33");
+  } else {
+    grad.addColorStop(0, "#c89b63");
+    grad.addColorStop(0.5, baseHex);
+    grad.addColorStop(1, "#ae804a");
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle B-flute horizontal corrugation ribs (~8px pitch)
+  for (let y = 0; y < 512; y += 8) {
+    ctx.fillStyle = "rgba(255, 245, 225, 0.055)";
+    ctx.fillRect(0, y, 512, 3);
+    ctx.fillStyle = "rgba(62, 38, 14, 0.065)";
+    ctx.fillRect(0, y + 4, 512, 3);
+  }
+
+  // Deterministic organic kraft pulp speckles & fine fibers
+  let seed = isInner ? 7919 : 3571;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 620; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const dark = rand() > 0.38;
+    ctx.fillStyle = dark
+      ? `rgba(74, 46, 18, ${(0.07 + rand() * 0.14).toFixed(3)})`
+      : `rgba(244, 224, 190, ${(0.06 + rand() * 0.11).toFixed(3)})`;
+    const w = 1 + rand() * 4.5;
+    const h = 0.8 + rand() * 1.6;
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.lineWidth = 0.9;
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const ang = rand() * Math.PI * 2;
+    const len = 3 + rand() * 9;
+    ctx.strokeStyle =
+      rand() > 0.45 ? "rgba(82, 50, 20, 0.14)" : "rgba(235, 210, 170, 0.12)";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  // Edge crease / fold-wear border shading
+  ctx.strokeStyle = "rgba(58, 34, 12, 0.24)";
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 498, 498);
+  ctx.strokeStyle = "rgba(248, 228, 195, 0.14)";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(16, 16, 480, 480);
+
+  // Subtle dark-brown industrial care marks in bottom-right corner
+  if (withCareMarks) {
+    ctx.strokeStyle = "rgba(55, 33, 14, 0.55)";
+    ctx.fillStyle = "rgba(55, 33, 14, 0.55)";
+    ctx.lineWidth = 3;
+    // Double up arrows ("THIS SIDE UP / 天地無用")
+    for (const ax of [412, 434]) {
+      ctx.beginPath();
+      ctx.moveTo(ax, 462);
+      ctx.lineTo(ax, 432);
+      ctx.moveTo(ax - 6, 440);
+      ctx.lineTo(ax, 431);
+      ctx.lineTo(ax + 6, 440);
+      ctx.stroke();
+    }
+    ctx.fillRect(404, 466, 38, 3);
+    // Keep-dry umbrella icon
+    ctx.beginPath();
+    ctx.arc(470, 446, 13, Math.PI, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(470, 433);
+    ctx.lineTo(470, 466);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(can);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCorrugatedEdgeTexture() {
+  const can = document.createElement("canvas");
+  can.width = 256;
+  can.height = 32;
+  const ctx = can.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#8a6236";
+  ctx.fillRect(0, 0, 256, 32);
+  // Top & bottom kraft liner strips
+  ctx.fillStyle = "#c2935b";
+  ctx.fillRect(0, 0, 256, 5);
+  ctx.fillRect(0, 27, 256, 5);
+  // Dark shadowed sinusoidal flute cells (中芯の波目断面)
+  ctx.fillStyle = "#3f2710";
+  for (let x = 2; x < 256; x += 12) {
+    ctx.beginPath();
+    ctx.arc(x + 4, 16, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(can);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function buildPackingStation() {
   // Dedicated Finishing & Packing Station at (-4.8, 0, 2.8) — clear of back desks, press & showcase!
   // Supports two body-dependent workflows:
@@ -15,9 +145,15 @@ export function buildPackingStation() {
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.85 });
   const darkSteel = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.5 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.72 });
-  const kraftMat = new THREE.MeshStandardMaterial({ color: 0xc2935b, roughness: 0.85 });
-  const kraftInner = new THREE.MeshStandardMaterial({ color: 0x9c7242, roughness: 0.9 });
-  const tapeMat = new THREE.MeshStandardMaterial({ color: 0xead2a6, roughness: 0.45 });
+  const kraftOuterTex = createCorrugatedKraftTexture("#bd8e56", { isInner: false, withCareMarks: false });
+  const kraftFrontTex = createCorrugatedKraftTexture("#bd8e56", { isInner: false, withCareMarks: true });
+  const kraftInnerTex = createCorrugatedKraftTexture("#946c3e", { isInner: true });
+  const kraftEdgeTex = createCorrugatedEdgeTexture();
+  const kraftMat = new THREE.MeshStandardMaterial({ map: kraftOuterTex, color: 0xffffff, roughness: 0.9, metalness: 0.02 });
+  const kraftFrontMat = new THREE.MeshStandardMaterial({ map: kraftFrontTex, color: 0xffffff, roughness: 0.9, metalness: 0.02 });
+  const kraftInner = new THREE.MeshStandardMaterial({ map: kraftInnerTex, color: 0xffffff, roughness: 0.94, metalness: 0.01 });
+  const kraftEdgeMat = new THREE.MeshStandardMaterial({ map: kraftEdgeTex, color: 0xffffff, roughness: 0.92 });
+  const tapeMat = new THREE.MeshStandardMaterial({ color: 0xe5ca95, roughness: 0.34, metalness: 0.06 });
 
   // --- 1) HANGER RACK SUBGROUP (ハンガー掛け) ---
   this.hangerStationGroup = new THREE.Group();
@@ -241,13 +377,41 @@ export function buildPackingStation() {
 
   const boxBottom = new THREE.Mesh(new THREE.BoxGeometry(bw, wallT, bd), kraftInner);
   boxBottom.position.y = wallT / 2;
-  const boxFront = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, wallT), kraftMat);
+  const boxFront = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, wallT), [
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftFrontMat,
+    kraftInner,
+  ]);
   boxFront.position.set(0, bh / 2, bd / 2);
-  const boxBack = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, wallT), kraftMat);
+  const boxBack = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, wallT), [
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftInner,
+    kraftMat,
+  ]);
   boxBack.position.set(0, bh / 2, -bd / 2);
-  const boxLeft = new THREE.Mesh(new THREE.BoxGeometry(wallT, bh, bd), kraftMat);
+  const boxLeft = new THREE.Mesh(new THREE.BoxGeometry(wallT, bh, bd), [
+    kraftInner,
+    kraftMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+  ]);
   boxLeft.position.set(-bw / 2, bh / 2, 0);
-  const boxRight = new THREE.Mesh(new THREE.BoxGeometry(wallT, bh, bd), kraftMat);
+  const boxRight = new THREE.Mesh(new THREE.BoxGeometry(wallT, bh, bd), [
+    kraftMat,
+    kraftInner,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+    kraftEdgeMat,
+  ]);
   boxRight.position.set(bw / 2, bh / 2, 0);
 
   // Crisp Japanese "納品用 / 取扱注意" shipping label on the front of the box
@@ -275,16 +439,17 @@ export function buildPackingStation() {
   );
   boxLabel.position.set(0, bh * 0.52, bd / 2 + 0.018);
 
-  // Foldable left & right cardboard flaps (hinged at top edges)
+  // Foldable left & right cardboard flaps (hinged at top edges, with corrugated cross-section cut edges!)
+  const flapMats = [kraftEdgeMat, kraftEdgeMat, kraftMat, kraftInner, kraftEdgeMat, kraftEdgeMat];
   this.boxFlapL = new THREE.Group();
   this.boxFlapL.position.set(-bw / 2, bh, 0);
-  const flapLMesh = new THREE.Mesh(new THREE.BoxGeometry(bw / 2, 0.024, bd - 0.02), kraftMat);
+  const flapLMesh = new THREE.Mesh(new THREE.BoxGeometry(bw / 2, 0.024, bd - 0.02), flapMats);
   flapLMesh.position.x = bw / 4;
   this.boxFlapL.add(flapLMesh);
 
   this.boxFlapR = new THREE.Group();
   this.boxFlapR.position.set(bw / 2, bh, 0);
-  const flapRMesh = new THREE.Mesh(new THREE.BoxGeometry(bw / 2, 0.024, bd - 0.02), kraftMat);
+  const flapRMesh = new THREE.Mesh(new THREE.BoxGeometry(bw / 2, 0.024, bd - 0.02), flapMats);
   flapRMesh.position.x = -bw / 4;
   this.boxFlapR.add(flapRMesh);
 

@@ -20,7 +20,7 @@ export const DEV_STAGES = [
   { label: "3-1.22.5cm印", step: "emulsion", sub: "mark" },
   { label: "3-2.フィルム貼", step: "emulsion", sub: "tape" },
   { label: "4.UV露光", step: "exposure" },
-  { label: "5-1.雑巾現像", step: "washout", sub: "rub" },
+  { label: "5-1.現像", step: "washout", sub: "rub" },
   { label: "5-2.版ドライヤー", step: "washout", sub: "dry" },
   { label: "5-3.マスキング", step: "washout", sub: "mask" },
   { label: "5-4.2回目露光", step: "washout", sub: "post_expose" },
@@ -64,6 +64,7 @@ export function createDevTools(deps) {
     updateToolSwitchBar,
     setGuideHidden,
     onDevTestActiveChange,
+    dtfCtrl: injectedDtfCtrl,
   } = deps;
 
   const devEntryBox = document.getElementById("dev-entry-box");
@@ -76,7 +77,8 @@ export function createDevTools(deps) {
   const allDevOrders = [...ORDERS, ...dtfOrders];
 
   const dtfCtrl =
-    typeof createDtfTestController === "function"
+    injectedDtfCtrl ||
+    (typeof createDtfTestController === "function"
       ? createDtfTestController({
           game,
           studio,
@@ -88,7 +90,7 @@ export function createDevTools(deps) {
             });
           },
         })
-      : { startDtfOrder() {}, jumpToDtfStep() {}, triggerDtfTrouble() {}, cleanup() {} };
+      : { startDtfOrder() {}, jumpToDtfStep() {}, triggerDtfTrouble() {}, cleanup() {} });
 
   function getSelectedDevOrder() {
     return allDevOrders[Number(devOrderSelect?.value)] || ORDERS[0];
@@ -387,5 +389,6 @@ export function createDevTools(deps) {
   return {
     jumpToDevStage,
     initLocalDevTools,
+    cleanupDtf: () => dtfCtrl.cleanup(),
   };
 }

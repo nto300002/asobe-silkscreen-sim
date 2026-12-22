@@ -211,9 +211,9 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
     }
 
     if (i === 0) {
-      // Active front platen (+Z) with dynamic canvas texture & natural MDF wood side edges
+      // Active front platen (+Z) scaled to 0.7x realistic chest-board proportions with MDF wood edges
       const frontPlaten = new THREE.Mesh(
-        new THREE.BoxGeometry(1.42, 0.06, 1.56),
+        new THREE.BoxGeometry(1.0, 0.055, 1.1),
         [
           mdfEdgeMat,
           mdfEdgeMat,
@@ -228,28 +228,28 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
       armWrap.add(frontPlaten);
       this.frontPlatenMesh = frontPlaten;
 
-      // T-shirt neck tab on front platen with matching MDF side edges
+      // T-shirt neck tab on front platen (0.7x scaled) with matching MDF side edges
       const neckTab = new THREE.Mesh(
-        new THREE.BoxGeometry(0.54, 0.06, 0.24),
+        new THREE.BoxGeometry(0.38, 0.055, 0.17),
         [mdfEdgeMat, mdfEdgeMat, whitePlatenMat, mdfEdgeMat, mdfEdgeMat, mdfEdgeMat]
       );
-      neckTab.position.set(0, 1.28, 2.02);
+      neckTab.position.set(0, 1.28, 1.77);
       armWrap.add(neckTab);
     } else {
-      // Other 3 rotary platens with white melamine top, MDF wood edges & black center line
+      // Other 3 rotary platens (0.7x scaled) with white melamine top, MDF wood edges & black center line
       const platen = new THREE.Mesh(
-        new THREE.BoxGeometry(1.26, 0.055, 1.38),
+        new THREE.BoxGeometry(0.88, 0.05, 0.97),
         [mdfEdgeMat, mdfEdgeMat, whitePlatenMat, mdfEdgeMat, mdfEdgeMat, mdfEdgeMat]
       );
       platen.position.set(0, 1.28, 1.12);
       armWrap.add(platen);
 
       const centerLine = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.025, 1.36),
+        new THREE.PlaneGeometry(0.02, 0.95),
         new THREE.MeshBasicMaterial({ color: 0x111111 })
       );
       centerLine.rotation.x = -Math.PI / 2;
-      centerLine.position.set(0, 1.31, 1.12);
+      centerLine.position.set(0, 1.307, 1.12);
       armWrap.add(centerLine);
     }
     group.add(armWrap);
@@ -364,16 +364,18 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
     this.screenArmPivot.add(lever, tipKnob);
   }
 
-  // Container where activeScreen docks during printing
+  // Container where activeScreen docks during printing (0.8x scaled to match 0.7x rotary platen)
   this.screenDock = new THREE.Group();
   this.screenDock.position.set(0, 0.04, 0.87);
+  this.screenDock.scale.set(0.8, 0.8, 0.8);
   this.screenArmPivot.add(this.screenDock);
 
   group.add(this.screenArmPivot);
 
-  // Garment sitting on the active front platen (world pos approx: 2.4, 1.32, 2.4)
+  // Garment sitting on the active front platen (0.7x matched to front platen)
   this.garmentGroup = new THREE.Group();
-  this.garmentGroup.position.set(0, 1.32, 1.15);
+  this.garmentGroup.position.set(0, 1.315, 1.15);
+  this.garmentGroup.scale.set(0.7, 0.7, 0.7);
   this.garmentGroup.visible = false;
   group.add(this.garmentGroup);
 
@@ -405,9 +407,9 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   // 3D Spray Glue Can held at an angle by an anatomically sculpted 3D Hand & Forearm
   this.sprayCan = new THREE.Group();
 
-  // Tilted can assembly (~42 deg angled toward platen)
+  // Tilted can assembly (~62 deg sideways from top-right, matching overhead spray reference photo)
   const canTilt = new THREE.Group();
-  canTilt.rotation.set(0.52, 0, 0.36);
+  canTilt.rotation.set(-0.18, -0.15, 1.08);
 
   const canAlumMat = new THREE.MeshPhysicalMaterial({
     color: 0xf1f5f9,
@@ -472,8 +474,10 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   this.sprayCan.add(canTilt);
 
   // Realistic Multi-Layer Feathered Aerosol Mist Cone + 120 Dynamic Droplets
+  // Attached directly to canTilt at the red nozzle orifice, spraying straight out of the orifice (-X in canTilt) onto the platen
   this.sprayMistGroup = new THREE.Group();
-  this.sprayMistGroup.position.set(-0.11, 0.08, -0.06);
+  this.sprayMistGroup.position.set(-0.032, 0.289, 0);
+  this.sprayMistGroup.rotation.set(0, 0, -Math.PI / 2);
   const mistCanvas = document.createElement("canvas");
   mistCanvas.width = 128;
   mistCanvas.height = 128;
@@ -534,7 +538,7 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   this.sprayMistGroup.add(this.sprayMistPoints);
   this.sprayMistGroup.visible = false;
   this.sprayMistFade = 0;
-  this.sprayCan.add(this.sprayMistGroup);
+  canTilt.add(this.sprayMistGroup);
 
   this.sprayCan.position.set(0.35, 1.76, 1.25);
   this.sprayCan.visible = false;
@@ -571,7 +575,8 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
   );
   sqBlade.position.y = 0.02;
   this.squeegee.add(sqHandle, sqBlade);
-  this.squeegee.position.set(0, 1.5, 0.65);
+  this.squeegee.position.set(0, 1.48, 0.73);
+  this.squeegee.scale.set(0.8, 0.8, 0.8);
   this.squeegee.rotation.x = 0.25;
   this.squeegee.visible = false;
   group.add(this.squeegee);
@@ -588,13 +593,15 @@ export function buildRotaryPressStation(INK_JAR_LOCAL) {
     createLiquidInkMaterial(0x1d3557)
   );
   this.inkBead.rotation.z = Math.PI / 2;
-  this.inkBead.position.set(0, 1.44, 0.62);
+  this.inkBead.position.set(0, 1.44, 0.73);
+  this.inkBead.scale.set(0.8, 0.8, 0.8);
   this.inkBead.visible = false;
   group.add(this.inkBead);
 
   // Continuous sculpted viscous liquid-paste ink ribbon along the top edge of the design (spread dynamically by spatula!)
   this.inkBeadSegmentsGroup = new THREE.Group();
-  this.inkBeadSegmentsGroup.position.set(0, 1.412, 0.62);
+  this.inkBeadSegmentsGroup.position.set(0, 1.412, 0.73);
+  this.inkBeadSegmentsGroup.scale.set(0.8, 0.8, 0.8);
   this.inkSegmentMat = createLiquidInkMaterial(0x1d3557, {
     roughness: 0.08,
     clearcoat: 1.0,

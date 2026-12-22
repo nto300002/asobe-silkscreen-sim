@@ -123,7 +123,7 @@ public/js/
 │   ├── vector.js         # STEP 2: Photoshop風ベクターエディタ
 │   ├── filmMount.js      # STEP 3: 22.5cm印＆フィルム貼り
 │   ├── exposure.js       # STEP 4 & 5-4: UV露光（1回目・2回目を共通コンポーネント化！）
-│   ├── washout.js        # STEP 5: 濡れ雑巾現像・版ドライヤー・マスキング
+│   ├── washout.js        # STEP 5: 現像・版ドライヤー・マスキング
 │   ├── press.js          # STEP 6-1〜6-5: 回転台・糊・曲尺・インク・スキージ
 │   ├── drying.js         # STEP 6-6: 3種乾燥機（ドライヤー・コンベア・フラッシュ）
 │   ├── packing.js        # STEP 6-7: ハンガー掛け／OPP袋＆段ボール梱包

@@ -29,6 +29,8 @@ import {
 import { fetchLeaderboard, submitScore, fetchAuthMe, devLogin, logoutAuth, patchMe } from "./api.js";
 import { createBottomProgressGauge } from "./components/bottomProgressGauge.js";
 import { createFlashClockTimer } from "./components/flashClockTimer.js";
+import { createCraftGuideModal } from "./components/craftGuideModal.js";
+import { uiIcon, orderAvatarIcon, hydrateIcons } from "./components/icons.js";
 import { renderDryingStage } from "./stages/drying.js";
 import { renderQuoteStage } from "./stages/quote.js";
 import { renderVectorStage } from "./stages/vector.js";
@@ -37,6 +39,8 @@ import { computeFinalAssessment } from "./scoring.js";
 import { renderHandInkPaletteUI, renderPanelInkSelectUI } from "./inkSelect.js";
 import { playReadyPing, playClearChime, startSprayGlueSfx, stopSprayGlueSfx } from "./audio.js";
 import { DEV_STAGES, createDevTools } from "./devTools.js";
+import { DTF_DEV_ORDERS } from "./dtfRules.js";
+import { createDtfTestController } from "./stages/dtfController.js";
 import { createCollectionController } from "./collectionModal.js";
 
 const STEPS = ["quote", "vector", "emulsion", "exposure", "washout", "print", "cleanup", "result"];
@@ -98,8 +102,11 @@ const miniStatus = document.getElementById("mini-status");
 const miniStatusText = document.getElementById("mini-status-text");
 const tutOverlay = document.getElementById("tutorial-overlay");
 const tutGestureStage = document.getElementById("tut-gesture-stage");
+const tutPointer = document.getElementById("tut-pointer");
+const tutPointerLabel = document.getElementById("tut-pointer-label");
 const tutTitle = document.getElementById("tut-title");
 const tutDesc = document.getElementById("tut-desc");
+const btnTutClose = document.getElementById("btn-tut-close");
 const btnTutFinish = document.getElementById("btn-tut-finish");
 const stageReadyBanner = document.getElementById("stage-ready-banner");
 const readyBannerText = document.getElementById("ready-banner-text");
@@ -200,11 +207,17 @@ function renderReputationUI() {
   if (titleRepFill) titleRepFill.style.width = `${rep}%`;
 }
 const studioNameInput = document.getElementById("studio-name-input");
+const btnHeaderStudioName = document.getElementById("btn-header-studio-name");
+const headerStudioNameText = document.getElementById("header-studio-name-text");
+const headerStudioNameInput = document.getElementById("header-studio-name-input");
 const lbModal = document.getElementById("leaderboard-modal");
 const lbList = document.getElementById("lb-list");
 const lbSource = document.getElementById("lb-source");
 const lbTabGlobal = document.getElementById("lb-tab-global");
 const lbTabMine = document.getElementById("lb-tab-mine");
+const btnOpenProfile = document.getElementById("btn-open-profile");
+const profileModal = document.getElementById("profile-modal");
+const btnCloseProfile = document.getElementById("btn-close-profile");
 const btnAuthAccount = document.getElementById("btn-auth-account");
 const authModal = document.getElementById("auth-modal");
 const authModalStatus = document.getElementById("auth-modal-status");
@@ -374,17 +387,70 @@ const game = {
 };
 
 let studioNameSaveTimer = null;
-studioNameInput.value = game.studioName;
-studioNameInput.addEventListener("input", () => {
-  game.studioName = studioNameInput.value.trim() || "アソベ印刷工房";
-  localStorage.setItem("silkscreen_studio_name", game.studioName);
+function syncStudioNameDisplays(name) {
+  const safeName = (name || "").trim() || "アソベ印刷工房";
+  game.studioName = safeName;
+  if (studioNameInput && studioNameInput.value !== safeName) studioNameInput.value = safeName;
+  if (headerStudioNameText) headerStudioNameText.textContent = safeName;
+  if (headerStudioNameInput && headerStudioNameInput.value !== safeName) headerStudioNameInput.value = safeName;
+}
+function persistStudioName(rawValue, { syncInputs = true } = {}) {
+  const safeName = (rawValue || "").trim() || "アソベ印刷工房";
+  game.studioName = safeName;
+  if (syncInputs) {
+    if (studioNameInput && studioNameInput.value !== safeName) studioNameInput.value = safeName;
+    if (headerStudioNameInput && headerStudioNameInput.value !== safeName) headerStudioNameInput.value = safeName;
+  }
+  if (headerStudioNameText) headerStudioNameText.textContent = safeName;
+  localStorage.setItem("silkscreen_studio_name", safeName);
   if (authState.authenticated) {
     if (studioNameSaveTimer) clearTimeout(studioNameSaveTimer);
     studioNameSaveTimer = setTimeout(() => {
       patchMe({ studio_name: game.studioName }).catch(() => {});
     }, 500);
   }
+}
+
+syncStudioNameDisplays(game.studioName);
+studioNameInput.addEventListener("input", () => {
+  persistStudioName(studioNameInput.value, { syncInputs: false });
+  if (headerStudioNameInput) headerStudioNameInput.value = game.studioName;
 });
+
+function closeHeaderStudioEdit(commit) {
+  if (!btnHeaderStudioName || !headerStudioNameInput) return;
+  if (commit) {
+    persistStudioName(headerStudioNameInput.value, { syncInputs: true });
+  } else {
+    headerStudioNameInput.value = game.studioName;
+  }
+  headerStudioNameInput.classList.add("hidden");
+  btnHeaderStudioName.classList.remove("hidden");
+}
+
+if (btnHeaderStudioName && headerStudioNameInput) {
+  btnHeaderStudioName.addEventListener("click", () => {
+    headerStudioNameInput.value = game.studioName;
+    btnHeaderStudioName.classList.add("hidden");
+    headerStudioNameInput.classList.remove("hidden");
+    headerStudioNameInput.focus();
+    headerStudioNameInput.select?.();
+  });
+  headerStudioNameInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      closeHeaderStudioEdit(true);
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeHeaderStudioEdit(false);
+    }
+  });
+  headerStudioNameInput.addEventListener("blur", () => {
+    if (!headerStudioNameInput.classList.contains("hidden")) {
+      closeHeaderStudioEdit(true);
+    }
+  });
+}
 
 /* ---------------- Helpers ---------------- */
 
@@ -395,6 +461,28 @@ function setHint(text) {
   } else {
     canvasHint.textContent = text;
     canvasHint.classList.remove("hidden");
+  }
+}
+
+function syncTopbarOffset() {
+  if (typeof document === "undefined" || !document.documentElement?.style?.setProperty) return;
+  const topbarEl = document.getElementById("topbar");
+  if (!topbarEl || topbarEl.classList.contains("hidden") || typeof topbarEl.getBoundingClientRect !== "function") {
+    document.documentElement.style.setProperty("--topbar-offset", "16px");
+    return;
+  }
+  const rect = topbarEl.getBoundingClientRect();
+  if (rect && rect.height > 0) {
+    document.documentElement.style.setProperty("--topbar-offset", `${Math.ceil(rect.bottom + 12)}px`);
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener?.("resize", syncTopbarOffset);
+  const topbarForObs = typeof document !== "undefined" ? document.getElementById("topbar") : null;
+  if (topbarForObs && typeof ResizeObserver === "function") {
+    const topbarRo = new ResizeObserver(() => syncTopbarOffset());
+    topbarRo.observe(topbarForObs);
   }
 }
 
@@ -440,6 +528,10 @@ function setGuideHidden(hidden) {
   updateMiniStatus();
   updateToolSwitchBar();
   updateFlashClockTimer();
+  syncTopbarOffset();
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(syncTopbarOffset);
+  }
 }
 
 function updateHandInkPalette() {
@@ -525,10 +617,60 @@ function updateMiniStatus() {
   }
 }
 
+const SILK_STEP_ITEMS = [
+  { step: "quote", label: "1. 見積り" },
+  { step: "vector", label: "2. ベクター" },
+  { step: "emulsion", label: "3. フィルム貼り" },
+  { step: "exposure", label: "4. 露光" },
+  { step: "washout", label: "5. 現像" },
+  { step: "print", label: "6. 印刷" },
+  { step: "cleanup", label: "7. 片付け" },
+  { step: "result", label: "8. 納品" },
+];
+
+const DTF_STEP_ITEMS = [
+  { step: "dtf_quote", label: "1. 見積" },
+  { step: "dtf_rip", label: "2. 印刷データ確認" },
+  { step: "dtf_print", label: "3. DTF出力" },
+  { step: "dtf_powder", label: "4. パウダー" },
+  { step: "dtf_cure", label: "5. キュア" },
+  { step: "dtf_press", label: "6. プレス" },
+  { step: "dtf_pack", label: "7. 梱包" },
+  { step: "dtf_maint", label: "8. メンテ" },
+  { step: "dtf_result", label: "9. 納品" },
+];
+
+const craftGuideModal = createCraftGuideModal();
+const btnTopbarCraftInfo = document.getElementById("btn-topbar-craft-info");
+const btnTitleCraftInfo = document.getElementById("btn-title-craft-info");
+
+function syncTopbarCraftInfoBtn(isDtf) {
+  if (!btnTopbarCraftInfo) return;
+  btnTopbarCraftInfo.innerHTML = `${uiIcon("helpCircle", 14)} HELP`;
+  btnTopbarCraftInfo.title = isDtf
+    ? "DTFプリントの工程ガイド・操作のコツ・用語集を開く"
+    : "シルクスクリーンの工程ガイド・操作のコツ・用語集を開く";
+  btnTopbarCraftInfo.classList.toggle("is-dtf", Boolean(isDtf));
+}
+
 function updateStepper(activeStep) {
-  const idx = STEPS.indexOf(activeStep);
+  const isDtfStep = String(activeStep || "").startsWith("dtf_");
+  const isDtf = isDtfStep || game.order?.printMethod === "dtf";
+  syncTopbarCraftInfoBtn(isDtf);
+
+  const stepperEl = document.getElementById("stepper");
+  const items = isDtf ? DTF_STEP_ITEMS : SILK_STEP_ITEMS;
+  if (stepperEl && stepperEl.dataset?.mode !== (isDtf ? "dtf" : "silk")) {
+    stepperEl.dataset.mode = isDtf ? "dtf" : "silk";
+    stepperEl.innerHTML = items
+      .map((it) => `<span class="step-pill" data-step="${it.step}">${it.label}</span>`)
+      .join("");
+  }
+
+  const orderList = items.map((it) => it.step);
+  const idx = orderList.indexOf(activeStep);
   document.querySelectorAll(".step-pill").forEach((pill) => {
-    const sIdx = STEPS.indexOf(pill.dataset.step);
+    const sIdx = orderList.indexOf(pill.dataset.step);
     pill.classList.remove("active", "done");
     if (sIdx === idx) pill.classList.add("active");
     else if (sIdx >= 0 && sIdx < idx) pill.classList.add("done");
@@ -541,6 +683,41 @@ function updateStepper(activeStep) {
  * DO NOT DELETE or skip calling renderOrderSelection() — all 4 orders MUST be shown on the title screen.
  */
 let activeOrderFilter = "all";
+let activePrintMethod = "silkscreen";
+let titleArtisanSelected = false;
+
+const btnStartTutorial = document.getElementById("btn-start-tutorial");
+const tutorialModeWrap = document.getElementById("tutorial-mode-wrap");
+const btnModeNormal = document.getElementById("btn-mode-normal");
+const btnModeArtisan = document.getElementById("btn-mode-artisan");
+
+function setTitlePlayMode(isArtisan) {
+  titleArtisanSelected = Boolean(isArtisan);
+  if (btnModeNormal) {
+    btnModeNormal.classList.toggle("active", !titleArtisanSelected);
+    btnModeNormal.setAttribute?.("aria-pressed", String(!titleArtisanSelected));
+  }
+  if (btnModeArtisan) {
+    btnModeArtisan.classList.toggle("active", titleArtisanSelected);
+    btnModeArtisan.setAttribute?.("aria-pressed", String(titleArtisanSelected));
+  }
+  if (orderGrid) {
+    orderGrid.classList.toggle("artisan-selected", titleArtisanSelected);
+  }
+}
+
+if (btnModeNormal) {
+  btnModeNormal.addEventListener("click", () => setTitlePlayMode(false));
+}
+if (btnModeArtisan) {
+  btnModeArtisan.addEventListener("click", () => setTitlePlayMode(true));
+}
+if (btnStartTutorial) {
+  btnStartTutorial.addEventListener("click", () => {
+    const tutorialOrder = ORDERS.find((o) => o.id === "order-coffee") || ORDERS[0];
+    if (tutorialOrder) startOrder(tutorialOrder, true);
+  });
+}
 
 function orderMatchesFilter(order, filter) {
   if (filter === "all") return true;
@@ -551,85 +728,100 @@ function updateOrderFilterCounts() {
   const bar = document.getElementById("order-filter-bar");
   if (!bar) return;
   const labelMap = {
-    all: "すべて",
-    tshirt: "👕 Tシャツ",
-    tote: "👜 トート",
-    apron: "🎽 エプロン",
+    all: { icon: null, text: "すべて" },
+    tshirt: { icon: "shirt", text: "Tシャツ" },
+    tote: { icon: "shoppingBag", text: "トート" },
+    apron: { icon: "apron", text: "エプロン" },
   };
   bar.querySelectorAll(".order-filter-chip").forEach((chip) => {
     const f = chip.dataset.filter || "all";
     const count = ORDERS.filter((o) => orderMatchesFilter(o, f)).length;
-    chip.textContent = `${labelMap[f] || f} (${count})`;
+    const spec = labelMap[f] || { icon: null, text: f };
+    chip.innerHTML = spec.icon
+      ? `${uiIcon(spec.icon, 14)} ${spec.text} (${count})`
+      : `${spec.text} (${count})`;
   });
+}
+
+function startDtfOrderFromTitle(order, artisan = false) {
+  cleanupActiveStage();
+  setArtisanMode(Boolean(artisan));
+  if (!artisan) setGuideHidden(false);
+  if (typeof dtfCtrl !== "undefined" && dtfCtrl) {
+    dtfCtrl.startDtfOrder(order, "dtf_quote");
+  }
 }
 
 function renderOrderSelection(filter = activeOrderFilter) {
   activeOrderFilter = filter;
-  updateOrderFilterCounts();
+  const filterBar = document.getElementById("order-filter-bar");
+  const headingEl = document.getElementById("order-section-heading");
+  const isDtf = activePrintMethod === "dtf";
+  if (filterBar) filterBar.classList.toggle("hidden", isDtf);
+  if (tutorialModeWrap) tutorialModeWrap.classList.toggle("hidden", isDtf);
+  if (headingEl) {
+    headingEl.textContent = isDtf ? "DTFプリント案件を選ぶ（製版不要・フルカラー）" : "案件を選ぶ（ボディ別）";
+  }
+  if (btnTitleCraftInfo) {
+    btnTitleCraftInfo.innerHTML = `${uiIcon("helpCircle", 14)} HELP`;
+    btnTitleCraftInfo.title = isDtf
+      ? "DTFプリントの工程ガイド・操作のコツ・用語集を開く"
+      : "シルクスクリーンの工程ガイド・操作のコツ・用語集を開く";
+    btnTitleCraftInfo.classList.toggle("is-dtf", isDtf);
+  }
+
   orderGrid.innerHTML = "";
+  if (isDtf) {
+    const dtfList = typeof DTF_DEV_ORDERS !== "undefined" ? DTF_DEV_ORDERS : [];
+    for (const order of dtfList) {
+      const card = document.createElement("div");
+      card.className = "order-card order-card-dtf";
+      const budgetVal = order.maxBudget || order.idealQuote || 0;
+      card.innerHTML = `
+        <div class="order-head">
+          <div class="order-avatar is-dtf">${orderAvatarIcon(order)}</div>
+          <div>
+            <div class="order-title">${order.title}<span class="order-method-pill-dtf">${uiIcon("printer", 11)} DTF</span></div>
+          </div>
+        </div>
+        <div class="order-tags order-tags-hover" role="tooltip">
+          <span class="tag">${order.garmentLabel}</span>
+          <span class="tag">${order.inkTypeLabel}</span>
+          <span class="tag">製版代 ¥0</span>
+          <span class="tag">${order.quantity}枚</span>
+          <span class="tag">予算目安 ¥${budgetVal.toLocaleString()}</span>
+        </div>
+      `;
+      card.addEventListener("click", () => startDtfOrderFromTitle(order, titleArtisanSelected));
+      orderGrid.appendChild(card);
+    }
+    return;
+  }
+
+  updateOrderFilterCounts();
   const list = ORDERS.filter((o) => orderMatchesFilter(o, filter));
   for (const order of list) {
     const card = document.createElement("div");
     card.className = "order-card";
     card.innerHTML = `
       <div class="order-head">
-        <div class="order-avatar">${order.clientAvatar}</div>
+        <div class="order-avatar">${orderAvatarIcon(order)}</div>
         <div>
           <div class="order-title">${order.title}</div>
-          <div class="order-meta">${order.clientName}</div>
         </div>
       </div>
       <div class="order-tags order-tags-hover" role="tooltip">
         <span class="tag">${order.garmentLabel}</span>
         <span class="tag">${order.inkTypeLabel} / ${order.inkName}</span>
-        ${order.requiredCoatPasses > 1 ? `<span class="tag" style="background:rgba(248,250,252,0.16);color:#f8fafc;border-color:rgba(248,250,252,0.4);">✨ インク〜乾燥×${order.requiredCoatPasses}回</span>` : ""}
+        ${order.requiredCoatPasses > 1 ? `<span class="tag" style="background:rgba(248,250,252,0.16);color:#f8fafc;border-color:rgba(248,250,252,0.4);">${uiIcon("sparkles", 11)} インク〜乾燥×${order.requiredCoatPasses}回</span>` : ""}
         <span class="tag">${order.quantity}枚</span>
         <span class="tag">予算目安 ¥${order.budget.toLocaleString()}</span>
       </div>
-      <div class="order-card-foot">
-        <span class="order-normal-hint">クリックで通常開始</span>
-        <div class="order-foot-actions">
-          ${
-            order.id === "order-coffee"
-              ? `<div class="order-artisan-wrap">
-                  <button class="order-tutorial-btn" type="button" aria-label="${order.title}をチュートリアルで開始">
-                    🔰 チュートリアル
-                  </button>
-                  <div class="artisan-tooltip" role="tooltip">
-                    <strong>🔰 チュートリアルモード（はじめての方へ）</strong>
-                    各工程ごとに実際の画面上で操作補助ガイドを表示しながら、全工程を順番に体験できます。
-                  </div>
-                </div>`
-              : ""
-          }
-          <div class="order-artisan-wrap">
-            <button class="order-artisan-btn" type="button" aria-label="${order.title}を職人モードで開始">
-              🔥 職人モード
-            </button>
-            <div class="artisan-tooltip" role="tooltip">
-              <strong>🔥 職人モード（上級者向け）</strong>
-              ガイド・進捗％・進捗バーをすべて非表示にし、各工程の制限時間内に見た目と勘だけで仕上げます。クリックでこの案件を職人モードで開始！
-            </div>
-          </div>
-        </div>
-      </div>
     `;
-    card.addEventListener("click", () => startOrder(order));
-    const tutBtn = card.querySelector(".order-tutorial-btn");
-    if (tutBtn) {
-      tutBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        startOrder(order, true);
-      });
-    }
-    const artBtn = card.querySelector(".order-artisan-btn");
-    if (artBtn) {
-      artBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        startOrder(order, false);
-        setArtisanMode(true);
-      });
-    }
+    card.addEventListener("click", () => {
+      startOrder(order, false);
+      if (titleArtisanSelected) setArtisanMode(true);
+    });
     orderGrid.appendChild(card);
   }
 }
@@ -831,93 +1023,103 @@ function getCurrentStageKey() {
 
 const TUTORIAL_GUIDES = {
   quote: {
-    title: "① 顧客ヒアリング & 簡易見積もり",
-    desc: "お客様への返信メッセージを選び、製版代・印刷単価スライダーを予算に合わせて調整して「見積もりを提示して受注する」を押します。",
+    title: "① PCで見積もり送信",
+    desc: "PC画面をクリックして見積もりを送信",
     gesture: "click",
   },
   vector: {
-    title: "② PC画面クリック → 輪郭クリックでベクター化",
-    desc: "3Dデスク上のPCモニター画面をクリックしてPhotoshop風エディタを開き、ぼやけたデザインの青い丸をクリックして輪郭を鮮明にします。最後に上下中央トンボを打って確定します。",
+    title: "② PCでベクター化",
+    desc: "PC画面をクリック → 青丸をクリック＆トンボ配置",
     gesture: "click",
   },
   "emulsion:mark": {
-    title: "③-1 版の上下フチ中央（22.5cm）にマジック印",
-    desc: "版の上と下の木枠フチにある赤い「22.5cm」目盛り付近をクリックして、黒マジックで印をつけます。",
+    title: "③-1 上下に22.5cm印",
+    desc: "版の上下フチ中央をクリックして印をつける",
     gesture: "click",
   },
   "emulsion:tape": {
-    title: "③-2 マジック印 × トンボ縦線を合わせてフィルム貼付",
-    desc: "矢印 / WASDキー（Shiftで微調整）で半透明フィルムを動かし、上下の黒マジック印とトンボの縦線を一直線に合わせて Enter でテープ貼り付けします。",
+    title: "③-2 フィルム位置合わせ",
+    desc: "矢印/WASDで印に合わせて Enter 確定",
     gesture: "keys",
   },
   exposure: {
-    title: "④ 机の下から重しをセット → 88秒〜92秒でUV露光",
-    desc: "机の下にある ①スポンジ → ②おもりの鉄板 → ③水入りポリタンク を順にクリックして版の上に置き、露光スタート後 92.0秒（緑ゾーン）を狙ってストップします。",
+    title: "④ 重しセット → UV露光",
+    desc: "光る順に乗せて、92秒で Space / Enter 停止",
     gesture: "click",
   },
   "washout:rub": {
-    title: "⑤-1 濡れ雑巾で乳剤を擦り落とす",
-    desc: "版の上をクリック＆ドラッグで左右にゴシゴシ擦り、絵柄と上下トンボ部分の未露光乳剤を洗い落とします。",
+    title: "⑤-1 現像",
+    desc: "版の上を左右にドラッグして乳剤を落とす",
     gesture: "drag_side",
   },
   "washout:dry": {
-    title: "⑤-2 手で湿りを確認 → ドライヤーで版を100%乾かす",
-    desc: "ランダムに隠れた湿り箇所を「✋手で触れて確認」でなぞって見つけ、「💨ドライヤーで乾かす」（Spaceで切替）で温風を当てて100%乾かします。",
+    title: "⑤-2 版を100%乾燥",
+    desc: "手で湿りを探し、ドライヤーでドラッグ乾燥",
     gesture: "drag_side",
   },
   "washout:mask": {
-    title: "⑤-3 縁の四角と上下トンボにマスキングテープを貼る",
-    desc: "インク漏れやトンボの写り込みを防ぐため、版の4辺（縁の四角）と上下のトンボ部分の青いガイド（計6箇所）をクリックしてマスキングテープを貼ります。",
+    title: "⑤-3 マスキング貼り",
+    desc: "版の縁と上下トンボ（6箇所）をクリック",
+    gesture: "click",
+  },
+  "washout:post_expose": {
+    title: "⑤-4 2回目UV露光",
+    desc: "露光スイッチを押して再露光する",
     gesture: "click",
   },
   "print:reg": {
-    title: "⑥-1 プラテン黒縦線 × 版のトンボ合わせ",
-    desc: "矢印 / WASDキー（Shiftで微調整）で版を動かし、白いプラテン中央の黒い縦線と版の上下トンボを一直線に合わせて Enter で固定します。",
+    title: "⑥-1 版のトンボ合わせ",
+    desc: "矢印/WASDで黒縦線に合わせて Enter",
     gesture: "keys",
   },
   "print:glue": {
-    title: "⑥-2 スプレー糊をプラテン全体（80%以上）に塗布",
-    desc: "腕で斜めに持ったスプレー糊をクリック＆ドラッグでプラテン全体にまんべんなく動かして吹きかけます（80%以上でクリア）。",
+    title: "⑥-2 スプレー糊塗布",
+    desc: "プラテン全体をドラッグで80%以上塗布",
     gesture: "drag_side",
   },
   "print:fabric": {
-    title: "⑥-3 曲尺で確認 → ズレていれば生地を手で動かす",
-    desc: "曲尺をドラッグしてズレを確認（←/→・A/D・左ボタンで曲尺を反転）。生地をクリックすると曲尺が薄い残像で残り、両手で生地を動かして補正できます。残像の曲尺クリックで再確認も可能です。",
+    title: "⑥-3 生地セット＆位置合わせ",
+    desc: "生地をセットし、曲尺で中心を合わせる",
     gesture: "keys",
   },
   "print:ink": {
-    title: "⑥-4 指定インクを選んで版に載せる",
-    desc: "お客様指定のインク色を選び、「インクを載せてアームを生地に密着させる」を押します。",
+    title: "⑥-4 インク準備",
+    desc: "色選択 → 攪拌 → ヘラで左右にインクを置く",
     gesture: "click",
   },
   "print:squeegee": {
-    title: "⑥-5 スキージを上から下へ一定速度で引く",
-    desc: "版の上端から下端へ、一定のスピードでまっすぐ下にドラッグしてインクを生地へ刷り込みます。",
+    title: "⑥-5 スキージ印刷",
+    desc: "上から下へ一定速度でドラッグ（2回）",
     gesture: "drag_down",
   },
   "print:dry": {
-    title: "⑥-6 インク種別・厚みに合う乾燥機を選ぶ",
-    desc: "水性インク→ドライヤー、油性×薄手〜標準→青いコンベアドライヤー、油性×厚手→黒いスタンド式乾燥機を選んで乾燥させます。",
+    title: "⑥-6 インク乾燥定着",
+    desc: "光る乾燥機を操作してインクを定着させる",
+    gesture: "drag_side",
+  },
+  "print:pack": {
+    title: "⑥-7 納品梱包",
+    desc: "光る納品物／袋をクリック・操作して梱包",
     gesture: "click",
   },
   "cleanup:scrape": {
-    title: "⑦-1 ヘラで余剰インクを回収する",
-    desc: "版の上を左右にドラッグして、余ったインクをヘラで容器へ回収します。",
+    title: "⑦-1 余剰インク回収",
+    desc: "版の上を左右にドラッグして回収",
     gesture: "drag_side",
   },
   "cleanup:wash": {
-    title: "⑦-2 濡れ雑巾で版のインク汚れを拭き取る",
-    desc: "版の上をクリック＆ドラッグでまんべんなく擦り、インク汚れを綺麗に落とします。",
+    title: "⑦-2 雑巾で版洗い",
+    desc: "版の上をドラッグして汚れを拭き取る",
     gesture: "drag_side",
   },
   "cleanup:tidy": {
-    title: "⑦-3 乾燥ラック収納 & インク容器のフタ閉め",
-    desc: "洗った版を乾燥ラックに収納し、インク容器のフタを閉めて片付け完了です。",
+    title: "⑦-3 ラック収納＆フタ閉め",
+    desc: "版をラックへドラッグ → 開いたフタを閉める",
     gesture: "click",
   },
   result: {
-    title: "⑧ 納品 & スコア保存",
-    desc: "完成した3D作品と評価内訳を確認し、Cloudflareにスコアを保存してランキングに記録しましょう！",
+    title: "⑧ 納品完了",
+    desc: "評価を確認して保存または終了",
     gesture: "click",
   },
 };
@@ -936,11 +1138,253 @@ function renderTutorialGesture(type) {
       </div>
     `;
   } else {
-    tutGestureStage.innerHTML = `<div class="tut-ring"><span class="tut-hand" style="left:22px;top:24px;">👆</span></div>`;
+    tutGestureStage.innerHTML = "";
   }
 }
 
 let tutorialNeedsReset = false;
+let tutPointerRafId = null;
+let activeTutUiEl = null;
+let activeTutUiClickCleanup = null;
+let quoteTutStepIdx = 0;
+
+const QUOTE_TUTORIAL_STEPS = [
+  {
+    selector: '.gm-preset-btn[data-preset="normal"]',
+    acceptSelector: ".gm-preset-btn",
+    label: "1/5 プリセットをクリック",
+    title: "① 難易度プリセットを選択",
+    desc: "Easy / Normal / Hard から予算帯を選べます",
+    focus: true,
+  },
+  {
+    selector: "#pc-q-plate-num",
+    label: "2/5 製版代をクリック",
+    title: "② 製版代を確認・調整",
+    desc: "クリックして製版代を直接変更できます",
+    focus: true,
+  },
+  {
+    selector: "#pc-q-unit-num",
+    label: "3/5 印刷単価をクリック",
+    title: "③ 印刷単価を確認・調整",
+    desc: "単価を上げるほど粗利UP・査定厳格化",
+    focus: true,
+  },
+  {
+    selector: "#pc-q-reset-default",
+    label: "4/5 基準額に戻すをクリック",
+    title: "④ 基準額へリセット可能",
+    desc: "迷ったらここから基準額に戻せます",
+    focus: false,
+  },
+  {
+    selector: "#pc-btn-send-quote",
+    label: "5/5 クリックして送信！",
+    title: "⑤ 見積書を送信して受注",
+    desc: "送信すると次のベクター化工程へ進みます",
+    focus: false,
+  },
+];
+
+function detachTutUiTarget() {
+  if (activeTutUiClickCleanup) {
+    activeTutUiClickCleanup();
+    activeTutUiClickCleanup = null;
+  }
+  if (activeTutUiEl) {
+    activeTutUiEl.classList.remove("tut-ui-glow");
+    activeTutUiEl = null;
+  }
+}
+
+function attachQuoteTutorialUiStep() {
+  detachTutUiTarget();
+  const stepCfg = QUOTE_TUTORIAL_STEPS[quoteTutStepIdx];
+  if (!stepCfg || !pcQuoteModal || pcQuoteModal.classList.contains("hidden")) return null;
+  const el = pcQuoteModal.querySelector(stepCfg.selector);
+  if (!el) return null;
+
+  studio?.setTutorialHighlight?.(null);
+  tutOverlay?.classList.add("tut-corner-mode");
+  tutGestureStage.innerHTML = "";
+  if (tutTitle) tutTitle.textContent = stepCfg.title;
+  if (tutDesc) tutDesc.textContent = stepCfg.desc;
+  if (tutPointerLabel) tutPointerLabel.textContent = stepCfg.label;
+
+  activeTutUiEl = el;
+  el.classList.add("tut-ui-glow");
+  if (stepCfg.focus && typeof el.focus === "function") {
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+  }
+
+  const acceptList = stepCfg.acceptSelector
+    ? [...pcQuoteModal.querySelectorAll(stepCfg.acceptSelector)]
+    : [el];
+
+  const onTargetClick = () => {
+    if (quoteTutStepIdx < QUOTE_TUTORIAL_STEPS.length - 1) {
+      quoteTutStepIdx += 1;
+      setTimeout(() => {
+        if (tutOverlay && !tutOverlay.classList.contains("hidden")) {
+          attachQuoteTutorialUiStep();
+        }
+      }, 30);
+    } else {
+      closeStageTutorial(false);
+    }
+  };
+
+  for (const node of acceptList) {
+    node.addEventListener("click", onTargetClick, { once: true });
+  }
+  activeTutUiClickCleanup = () => {
+    for (const node of acceptList) {
+      node.removeEventListener("click", onTargetClick);
+    }
+  };
+  return el;
+}
+
+function resolveTutorialTarget(key) {
+  if (key === "quote" || key === "vector") {
+    return { targetKey: "pc", label: "PC画面をクリック" };
+  }
+  if (key === "emulsion:mark") return { targetKey: "screen", label: "上下22.5cmをクリック" };
+  if (key === "emulsion:tape") return { targetKey: "screen", label: "キーで合わせてEnter" };
+  if (key === "exposure") {
+    if (!game.expSpongePlaced) return { targetKey: "sponge", label: "① スポンジをクリック" };
+    if (!game.expPlatePlaced) return { targetKey: "plate", label: "② 鉄板をクリック" };
+    if (!game.expTankPlaced) return { targetKey: "tank", label: "③ ポリタンクをクリック" };
+    return { targetKey: "uv_switch", label: "④ 露光スイッチをクリック" };
+  }
+  if (key === "washout:rub") return { targetKey: "screen", label: "版を左右にドラッグ" };
+  if (key === "washout:dry") {
+    return game.washDryTool === "dryer"
+      ? { targetKey: "plate_dryer", label: "ドライヤーでドラッグ" }
+      : { targetKey: "screen", label: "版をなぞって湿り確認" };
+  }
+  if (key === "washout:mask") return { targetKey: "screen", label: "青い枠をクリック" };
+  if (key === "washout:post_expose") return { targetKey: "uv_switch", label: "露光スイッチをクリック" };
+  if (key === "print:reg") return { targetKey: "screen", label: "キーでトンボ合わせ" };
+  if (key === "print:glue") return { targetKey: "platen", label: "プラテン上をドラッグ" };
+  if (key === "print:fabric") {
+    if (game.fabricPhase === "dress") return { targetKey: "garment", label: "生地を下にドラッグ" };
+    return game.fabricTool === "square"
+      ? { targetKey: "square", label: "曲尺をドラッグ確認" }
+      : { targetKey: "garment", label: "生地の位置を合わせる" };
+  }
+  if (key === "print:ink") return { targetKey: "screen", label: "インクを選択・配置" };
+  if (key === "print:squeegee") return { targetKey: "screen", label: "上から下へドラッグ" };
+  if (key === "print:dry") {
+    const d = game.selectedDryerId;
+    if (d === "heatgun") return { targetKey: "heatgun", label: "ヒートガンをドラッグ" };
+    if (d === "hairdryer") return { targetKey: "hairdryer", label: "ドライヤーをドラッグ" };
+    if (d === "flash") return { targetKey: "flash", label: "フラッシュ乾燥機をクリック" };
+    if (d === "conveyor") return { targetKey: "conveyor", label: "コンベアのボタンをクリック" };
+    if (d === "heatpress") return { targetKey: "heatpress", label: "ヒートプレスを操作" };
+    return { targetKey: "garment", label: "乾燥機を選んで操作" };
+  }
+  if (key === "print:pack") {
+    if (game.order?.packingMethod === "hanger") return { targetKey: "hanger", label: "ハンガーに掛ける" };
+    if (game.packState?.step === "open_bag") return { targetKey: "opp_bag", label: "OPP袋をクリック開封" };
+    return { targetKey: "pack_item", label: "納品物を操作して梱包" };
+  }
+  if (key === "cleanup:scrape" || key === "cleanup:wash") return { targetKey: "screen", label: "版の上をドラッグ" };
+  if (key === "cleanup:tidy") {
+    return !game.screenRacked
+      ? { targetKey: "rack", label: "版をラックへドラッグ" }
+      : { targetKey: "ink_jar", label: "インクのフタをクリック" };
+  }
+  if (key === "result") return { targetKey: "showcase", label: "完成作品を確認" };
+  return null;
+}
+
+function stopTutorialPointerLoop() {
+  if (tutPointerRafId) {
+    cancelAnimationFrame(tutPointerRafId);
+    tutPointerRafId = null;
+  }
+  detachTutUiTarget();
+  tutOverlay?.classList.remove("tut-corner-mode");
+  if (tutPointer) tutPointer.classList.add("hidden");
+  studio?.setTutorialHighlight?.(null);
+}
+
+function startTutorialPointerLoop(target) {
+  stopTutorialPointerLoop();
+  if (!target) return;
+  const isQuoteStage = getCurrentStageKey() === "quote";
+  let quoteModalWasOpen = false;
+
+  if (!isQuoteStage || !pcQuoteModal || pcQuoteModal.classList.contains("hidden")) {
+    if (target.targetKey) {
+      studio?.setTutorialHighlight?.(target.targetKey);
+    }
+    if (tutPointerLabel) tutPointerLabel.textContent = target.label || "ここを操作";
+  }
+
+  const tick = () => {
+    if (!tutOverlay || tutOverlay.classList.contains("hidden")) {
+      stopTutorialPointerLoop();
+      return;
+    }
+
+    if (isQuoteStage && pcQuoteModal) {
+      const modalOpen = !pcQuoteModal.classList.contains("hidden");
+      if (modalOpen && !quoteModalWasOpen) {
+        quoteModalWasOpen = true;
+        quoteTutStepIdx = 0;
+        attachQuoteTutorialUiStep();
+      } else if (!modalOpen && quoteModalWasOpen) {
+        quoteModalWasOpen = false;
+        detachTutUiTarget();
+        tutOverlay.classList.remove("tut-corner-mode");
+        studio?.setTutorialHighlight?.("pc");
+        if (tutTitle) tutTitle.textContent = TUTORIAL_GUIDES.quote.title;
+        if (tutDesc) tutDesc.textContent = TUTORIAL_GUIDES.quote.desc;
+        if (tutPointerLabel) tutPointerLabel.textContent = "PC画面をクリック";
+      }
+
+      if (modalOpen && activeTutUiEl) {
+        const rect = activeTutUiEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && tutPointer) {
+          tutPointer.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+          tutPointer.style.top = `${Math.round(Math.max(82, rect.top - 4))}px`;
+          tutPointer.classList.remove("hidden");
+        }
+        tutPointerRafId = requestAnimationFrame(tick);
+        return;
+      }
+    }
+
+    const pos = target.targetKey ? studio?.getTutorialTargetScreenPos?.(target.targetKey) : null;
+    if (pos && pos.visible && tutPointer) {
+      tutPointer.style.left = `${Math.round(pos.x)}px`;
+      tutPointer.style.top = `${Math.round(pos.y)}px`;
+      tutPointer.classList.remove("hidden");
+    } else if (tutPointer) {
+      tutPointer.classList.add("hidden");
+    }
+    tutPointerRafId = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function closeStageTutorial(shouldReset = false) {
+  stopTutorialPointerLoop();
+  if (tutOverlay) tutOverlay.classList.add("hidden");
+  if (shouldReset && tutorialNeedsReset) {
+    tutorialNeedsReset = false;
+    resetCurrentStageForPractice();
+  } else {
+    tutorialNeedsReset = false;
+  }
+}
 
 function openStageTutorial(fromAutoMode = false) {
   const key = getCurrentStageKey();
@@ -951,9 +1395,11 @@ function openStageTutorial(fromAutoMode = false) {
   setGuideHidden(true);
   tutTitle.textContent = info.title;
   tutDesc.textContent = info.desc;
-  btnTutFinish.textContent = tutorialNeedsReset ? "OK！リセットして実践する" : "OK！操作を始める";
+  btnTutFinish.textContent = tutorialNeedsReset ? "リセットして実践 (Enter)" : "OK (T)";
   renderTutorialGesture(info.gesture);
   tutOverlay.classList.remove("hidden");
+  const target = resolveTutorialTarget(key);
+  startTutorialPointerLoop(target);
 }
 
 function resetCurrentStageForPractice() {
@@ -1026,7 +1472,7 @@ function onStageChanged() {
   }
 
   // In default Tutorial Mode, automatically display on-screen visual aid on each new stage
-  if (game.tutorialMode && !game.seenTutorials.has(key) && key !== "quote" && key !== "result") {
+  if (game.tutorialMode && !game.seenTutorials.has(key) && key !== "result") {
     game.seenTutorials.add(key);
     openStageTutorial(true);
   }
@@ -1458,10 +1904,16 @@ function updateToolSwitchBar() {
     });
   } else if (game.step === "washout" && game.washSubstep === "dry") {
     toolSwitchBar.classList.remove("hidden");
+    const foundCount = (game.plateDampSpots || []).filter((s) => s.discovered).length;
+    const totalCount = (game.plateDampSpots || []).length || 4;
+    const readyForDryer = game.plateDryTool === "touch" && foundCount >= totalCount;
+    const bubbleMsg = readyForDryer
+      ? `<kbd class="ts-space-kbd">Space</kbd> で「💨 ドライヤー」に切替！`
+      : `<kbd class="ts-space-kbd">Space</kbd> で「${game.plateDryTool === "touch" ? "💨 ドライヤー" : "✋ 手で確認"}」に切替`;
     toolSwitchBar.innerHTML = `
       <button class="btn ${game.plateDryTool === "touch" ? "btn-primary" : "btn-ghost"}" id="ts-pd-touch" type="button">✋ 手で確認 (1)</button>
       <button class="btn ${game.plateDryTool === "dryer" ? "btn-primary" : "btn-ghost"}" id="ts-pd-dryer" type="button">💨 ドライヤー (2)</button>
-      <span style="font-size:10px;color:#9ca3af;padding:0 4px;">Space切替</span>
+      <button class="ts-space-bubble ${readyForDryer ? "is-urgent" : ""}" id="ts-pd-space-bubble" type="button" title="Spaceキーでも切り替えられます">${bubbleMsg}</button>
     `;
     toolSwitchBar.querySelector("#ts-pd-touch").addEventListener("click", () => {
       game.plateDryTool = "touch";
@@ -1469,6 +1921,10 @@ function updateToolSwitchBar() {
     });
     toolSwitchBar.querySelector("#ts-pd-dryer").addEventListener("click", () => {
       game.plateDryTool = "dryer";
+      drawWashoutSubstep();
+    });
+    toolSwitchBar.querySelector("#ts-pd-space-bubble")?.addEventListener("click", () => {
+      game.plateDryTool = game.plateDryTool === "touch" ? "dryer" : "touch";
       drawWashoutSubstep();
     });
   } else if (game.step === "print" && game.printSubstep === "fabric") {
@@ -1483,10 +1939,11 @@ function updateToolSwitchBar() {
         advanceGarmentDress(0.36);
       });
     } else {
+      const fabBubbleMsg = `<kbd class="ts-space-kbd">Space</kbd> で「${game.fabricTool === "square" ? "✋ 生地を持つ" : "📐 曲尺を持つ"}」に切替`;
       toolSwitchBar.innerHTML = `
         <button class="btn ${game.fabricTool === "square" ? "btn-primary" : "btn-ghost"}" id="ts-fab-square" type="button">📐 曲尺を持つ (1)</button>
         <button class="btn ${game.fabricTool === "fabric" ? "btn-primary" : "btn-ghost"}" id="ts-fab-fabric" type="button">✋ 生地を持つ (2)</button>
-        <span style="font-size:10px;color:#9ca3af;padding:0 4px;">Space切替</span>
+        <button class="ts-space-bubble" id="ts-fab-space-bubble" type="button" title="Spaceキーでも切り替えられます">${fabBubbleMsg}</button>
       `;
       toolSwitchBar.querySelector("#ts-fab-square").addEventListener("click", () => {
         game.fabricTool = "square";
@@ -1494,6 +1951,10 @@ function updateToolSwitchBar() {
       });
       toolSwitchBar.querySelector("#ts-fab-fabric").addEventListener("click", () => {
         game.fabricTool = "fabric";
+        drawPrintSubstep();
+      });
+      toolSwitchBar.querySelector("#ts-fab-space-bubble")?.addEventListener("click", () => {
+        game.fabricTool = game.fabricTool === "square" ? "fabric" : "square";
         drawPrintSubstep();
       });
     }
@@ -1785,7 +2246,9 @@ function cleanupActiveStage() {
   stopDryerTimer();
   stopSprayGlueSfx();
   flashClockTimer.hide();
+  craftGuideModal.close();
   clearStageReady();
+  closeStageTutorial(false);
   if (game.weightCamTimeoutId) {
     clearTimeout(game.weightCamTimeoutId);
     game.weightCamTimeoutId = null;
@@ -1797,6 +2260,7 @@ function cleanupActiveStage() {
   game.sqReturning = false;
   game.sqWaitRelease = false;
   game.pointerDown = false;
+  game.fabricDragAnchor = null;
   game.tidyDragging = false;
   game.hpDragMode = null;
   game.hpCarryProgress = 0;
@@ -1814,6 +2278,11 @@ function cleanupActiveStage() {
   if (psModal) psModal.classList.add("hidden");
   if (tutOverlay) tutOverlay.classList.add("hidden");
   if (typeof uvStartDialog !== "undefined" && uvStartDialog) uvStartDialog.classList.add("hidden");
+  if (typeof profileModal !== "undefined" && profileModal) profileModal.classList.add("hidden");
+  if (typeof authModal !== "undefined" && authModal) authModal.classList.add("hidden");
+  if (typeof closeHeaderStudioEdit === "function" && headerStudioNameInput && !headerStudioNameInput.classList.contains("hidden")) {
+    closeHeaderStudioEdit(true);
+  }
   collectionCtrl?.hideAllModals();
   if (typeof colModelViewer !== "undefined" && colModelViewer) colModelViewer.setActive(false);
   openPcQuoteAppFn = null;
@@ -3091,15 +3560,17 @@ function drawPrintSubstep() {
 }
 
 function handleGlueSprayDrag(hit) {
-  studio.setSprayCanUV(hit.u, hit.v, true);
-  studio.paintPlatenGlueAt(hit.u, hit.v);
+  const landed = studio.setSprayCanUV(hit.u, hit.v, true) || hit;
+  const lu = landed.u;
+  const lv = landed.v;
+  studio.paintPlatenGlueAt(lu, lv);
   startSprayGlueSfx();
 
-  // Spatial 12x12 grid coverage across the entire platen
+  // Spatial 12x12 grid coverage across the entire platen aligned to spray landing UV
   const G = 12;
   const rCells = 1.65;
-  const gxC = hit.u * G;
-  const gyC = hit.v * G;
+  const gxC = lu * G;
+  const gyC = lv * G;
   for (let gy = 0; gy < G; gy++) {
     for (let gx = 0; gx < G; gx++) {
       const idx = gy * G + gx;
@@ -4567,10 +5038,21 @@ function handlePointerAction(clientX, clientY) {
         drawPrintSubstep();
       }
     } else {
-      const platenHit = studio.raycastPlaten(clientX, clientY);
-      if (!platenHit) return;
-      game.garmentX = Math.max(-0.65, Math.min(0.65, (platenHit.u - 0.5) * 1.4));
-      game.garmentY = Math.max(-0.65, Math.min(0.65, (platenHit.v - 0.5) * 1.4));
+      const planeHit = studio.raycastPlatenPlane(clientX, clientY);
+      if (!planeHit) return;
+      if (!game.fabricDragAnchor) {
+        game.fabricDragAnchor = {
+          startNormX: planeHit.normX,
+          startNormY: planeHit.normY,
+          startGarmentX: game.garmentX,
+          startGarmentY: game.garmentY,
+        };
+        return;
+      }
+      const dx = planeHit.normX - game.fabricDragAnchor.startNormX;
+      const dy = planeHit.normY - game.fabricDragAnchor.startNormY;
+      game.garmentX = Math.max(-0.65, Math.min(0.65, game.fabricDragAnchor.startGarmentX + dx));
+      game.garmentY = Math.max(-0.65, Math.min(0.65, game.fabricDragAnchor.startGarmentY + dy));
       studio.setGarmentOffset(game.garmentX, game.garmentY);
       updateFabricReadout();
     }
@@ -4902,9 +5384,30 @@ canvas.addEventListener("pointerdown", (e) => {
     if (game.fabricTool === "square" && !hitSquare && studio.raycastGarment(e.clientX, e.clientY)) {
       game.squareChecked = true;
       game.fabricTool = "fabric";
+      const planeHit = studio.raycastPlatenPlane(e.clientX, e.clientY);
+      game.fabricDragAnchor = planeHit
+        ? {
+            startNormX: planeHit.normX,
+            startNormY: planeHit.normY,
+            startGarmentX: game.garmentX,
+            startGarmentY: game.garmentY,
+          }
+        : null;
       drawPrintSubstep();
       game.pointerDown = true;
-      handlePointerAction(e.clientX, e.clientY);
+      return;
+    }
+    if (game.fabricTool === "fabric") {
+      const planeHit = studio.raycastPlatenPlane(e.clientX, e.clientY);
+      game.fabricDragAnchor = planeHit
+        ? {
+            startNormX: planeHit.normX,
+            startNormY: planeHit.normY,
+            startGarmentX: game.garmentX,
+            startGarmentY: game.garmentY,
+          }
+        : null;
+      game.pointerDown = true;
       return;
     }
   }
@@ -5034,6 +5537,7 @@ window.addEventListener("pointerup", (e) => {
     }
   }
   game.sqClickDown = null;
+  game.fabricDragAnchor = null;
   game.pointerDown = false;
   game.sqWaitRelease = false;
   game.lastStirPointerAngle = null;
@@ -5105,6 +5609,24 @@ function mapDirectionKey(key) {
 window.addEventListener("keydown", (e) => {
   // Ignore when typing in an input box
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+
+  // Toggle interactive tutorial overlay open/close with 'T' (and close with 'Escape')
+  if (titleOverlay.classList.contains("hidden")) {
+    if (e.key === "Escape" && tutOverlay && !tutOverlay.classList.contains("hidden")) {
+      e.preventDefault();
+      closeStageTutorial(false);
+      return;
+    }
+    if (e.key.toLowerCase() === "t" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (tutOverlay && !tutOverlay.classList.contains("hidden")) {
+        closeStageTutorial(false);
+      } else {
+        openStageTutorial(true);
+      }
+      return;
+    }
+  }
 
   // Toggle tutorial/guide panel (or DEV test bar in Artisan Mode!) with 'H'
   if (e.key.toLowerCase() === "h" && titleOverlay.classList.contains("hidden")) {
@@ -5410,6 +5932,7 @@ window.addEventListener("keyup", (e) => {
 /* ---------------- LEADERBOARD & NAVIGATION ---------------- */
 
 function showTitleOverlay() {
+  if (typeof devTools !== "undefined") devTools?.cleanupDtf?.();
   cleanupActiveStage();
   game.lastStageKey = "";
   studio.setStation("overview");
@@ -5428,13 +5951,11 @@ function renderAuthUI() {
   if (!btnAuthAccount) return;
   if (authState.authenticated && authState.user) {
     const label = authState.user.display_name || authState.user.studio_name || "ログイン中";
-    btnAuthAccount.textContent = `👤 ${label.slice(0, 12)}`;
-    btnAuthAccount.classList.remove("btn-ghost");
-    btnAuthAccount.classList.add("btn-primary");
+    btnAuthAccount.innerHTML = `${uiIcon("user", 15)} ${escapeHtml(label.slice(0, 12))}`;
+    btnAuthAccount.classList.add("is-signed-in");
   } else {
-    btnAuthAccount.textContent = authState.mockAllowed ? "🔐 テストログイン" : "🔐 ログイン";
-    btnAuthAccount.classList.add("btn-ghost");
-    btnAuthAccount.classList.remove("btn-primary");
+    btnAuthAccount.innerHTML = `${uiIcon("logIn", 15)} ${authState.mockAllowed ? "テストログイン" : "ログイン"}`;
+    btnAuthAccount.classList.remove("is-signed-in");
   }
 
   if (authModalStatus) {
@@ -5468,8 +5989,7 @@ async function refreshAuthState() {
   authState.user = data?.user || null;
 
   if (authState.authenticated && authState.user?.studio_name) {
-    game.studioName = authState.user.studio_name;
-    if (studioNameInput) studioNameInput.value = authState.user.studio_name;
+    syncStudioNameDisplays(authState.user.studio_name);
     try {
       localStorage.setItem("silkscreen_studio_name", authState.user.studio_name);
     } catch {
@@ -5481,6 +6001,21 @@ async function refreshAuthState() {
   }
   renderAuthUI();
   renderReputationUI();
+}
+
+if (btnOpenProfile) {
+  btnOpenProfile.addEventListener("click", () => {
+    renderReputationUI();
+    profileModal?.classList.remove("hidden");
+  });
+}
+if (btnCloseProfile) {
+  btnCloseProfile.addEventListener("click", () => profileModal?.classList.add("hidden"));
+}
+if (profileModal) {
+  profileModal.addEventListener("click", (ev) => {
+    if (ev.target === profileModal) profileModal.classList.add("hidden");
+  });
 }
 
 if (btnAuthAccount) {
@@ -5592,10 +6127,30 @@ const IS_LOCAL_DEV =
 const devBar = document.getElementById("dev-bar");
 let devTestActive = false;
 
+const dtfCtrl =
+  typeof createDtfTestController === "function"
+    ? createDtfTestController({
+        game,
+        studio,
+        showTitleOverlay,
+        setGuideHidden,
+        onOpenCraftGuide: (mode, currentStep) => {
+          craftGuideModal.open({ mode, currentStep });
+        },
+        onStepChange: (dtfStep) => {
+          updateStepper(dtfStep);
+          document.getElementById("dev-stage-btns")?.querySelectorAll(".dev-stage-btn").forEach((b) => {
+            b.classList.toggle("active", b.dataset.step === dtfStep);
+          });
+        },
+      })
+    : { startDtfOrder() {}, jumpToDtfStep() {}, triggerDtfTrouble() {}, cleanup() {} };
+
 const devTools = createDevTools({
   isLocalDev: IS_LOCAL_DEV,
   game,
   studio,
+  dtfCtrl,
   startOrder,
   cleanupActiveStage,
   updateStepper,
@@ -5643,13 +6198,18 @@ btnReadyNext.addEventListener("click", () => {
 });
 btnFlipSquareX.addEventListener("click", flipCarpenterSquareX);
 btnFlipSquareY.addEventListener("click", flipCarpenterSquareY);
-btnRunTutorial.addEventListener("click", () => openStageTutorial(false));
-btnTutFinish.addEventListener("click", () => {
-  tutOverlay.classList.add("hidden");
-  if (tutorialNeedsReset) {
-    tutorialNeedsReset = false;
-    resetCurrentStageForPractice();
+btnRunTutorial.addEventListener("click", () => {
+  if (tutOverlay && !tutOverlay.classList.contains("hidden")) {
+    closeStageTutorial(false);
+  } else {
+    openStageTutorial(false);
   }
+});
+if (btnTutClose) {
+  btnTutClose.addEventListener("click", () => closeStageTutorial(false));
+}
+btnTutFinish.addEventListener("click", () => {
+  closeStageTutorial(true);
   setGuideHidden(true);
 });
 
@@ -5679,7 +6239,10 @@ if (btnArtisanToTitle) {
 
 btnHideGuide.addEventListener("click", () => setGuideHidden(true));
 btnShowGuide.addEventListener("click", () => setGuideHidden(false));
-document.getElementById("btn-leaderboard").addEventListener("click", openLeaderboard);
+document.getElementById("btn-leaderboard").addEventListener("click", () => {
+  profileModal?.classList.add("hidden");
+  openLeaderboard();
+});
 document.getElementById("btn-close-lb").addEventListener("click", () => lbModal.classList.add("hidden"));
 document.getElementById("btn-home").addEventListener("click", () => {
   stopHourlyTicker();
@@ -5707,6 +6270,33 @@ function saveCurrentDesignToCollection(totalScore) {
 function openCollectionModal() {
   collectionCtrl.openCollectionModal();
 }
+
+if (btnTopbarCraftInfo) {
+  btnTopbarCraftInfo.addEventListener("click", () => {
+    const isDtf = String(game.step || "").startsWith("dtf_") || game.order?.printMethod === "dtf";
+    craftGuideModal.open({ mode: isDtf ? "dtf" : "silkscreen", currentStep: game.step || null });
+  });
+}
+
+if (btnTitleCraftInfo) {
+  btnTitleCraftInfo.addEventListener("click", () => {
+    // Title screen version omits current-step comparison/highlight (overview only)
+    craftGuideModal.open({ mode: activePrintMethod === "dtf" ? "dtf" : "silkscreen", currentStep: null });
+  });
+}
+
+document.getElementById("print-method-bar")?.querySelectorAll(".print-method-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const method = btn.dataset.method === "dtf" ? "dtf" : "silkscreen";
+    activePrintMethod = method;
+    document.getElementById("print-method-bar")?.querySelectorAll(".print-method-btn").forEach((b) => {
+      const isActive = b === btn;
+      b.classList.toggle("active", isActive);
+      b.setAttribute?.("aria-selected", isActive ? "true" : "false");
+    });
+    renderOrderSelection(activeOrderFilter);
+  });
+});
 
 document.getElementById("order-filter-bar")?.querySelectorAll(".order-filter-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
@@ -5741,6 +6331,7 @@ if (btnArtisanShowMenu) {
   });
 }
 
+hydrateIcons(document);
 renderOrderSelection();
 renderReputationUI();
 initLocalDevTools();

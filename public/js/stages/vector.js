@@ -339,7 +339,8 @@ export function renderVectorStage({
 
       if (sharpnessPct < 100) {
         badge.classList.remove("hidden");
-        badge.textContent = "青い丸のぼやけた輪郭を1回ずつクリックして鮮明にしよう！";
+        badge.innerHTML =
+          'ぼやけた部分を<span class="ps-em-res">クリックすると解像度UP！</span> <span class="ps-em-free">青い丸以外をクリックしてもOK</span>';
       } else if (!regMarks) {
         badge.classList.remove("hidden");
         badge.textContent =
@@ -404,7 +405,30 @@ export function renderVectorStage({
       };
     }
 
+    const vectorCallout = document.getElementById("ps-vector-callout");
+    const vectorCalloutClose = document.getElementById("ps-callout-close");
+    const dismissVectorCallout = () => {
+      if (vectorCallout) vectorCallout.classList.add("hidden");
+    };
+    if (vectorCallout) {
+      vectorCallout.classList.toggle(
+        "hidden",
+        sharpnessPct >= 100 || Boolean(game.artisanMode) || Boolean(game.guideHidden)
+      );
+      vectorCallout.onclick = (e) => {
+        e.stopPropagation();
+        dismissVectorCallout();
+      };
+    }
+    if (vectorCalloutClose) {
+      vectorCalloutClose.onclick = (e) => {
+        e.stopPropagation();
+        dismissVectorCallout();
+      };
+    }
+
     psCanvas.onpointerdown = (e) => {
+      dismissVectorCallout();
       const { x, y } = canvasCoords(e);
       if (sharpnessPct < 100) {
         // Click-only vectorization (long-press / drag painting disabled!)
