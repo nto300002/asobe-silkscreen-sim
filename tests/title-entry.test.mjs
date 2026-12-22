@@ -173,12 +173,9 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
     computeFinalAssessment: () => ({ rawTotalScore: 90, strictness: 1, totalScore: 90, stars: 5 }),
     renderHandInkPaletteUI: () => {},
     renderPanelInkSelectUI: () => {},
-    playReadyPing: () => {},
-    playClearChime: () => {},
-    startSprayGlueSfx: () => {},
-    stopSprayGlueSfx: () => {},
   };
 
+  const audioCode = fs.readFileSync(path.join(ROOT, "public/js/audio.js"), "utf8");
   const iconsCode = fs.readFileSync(path.join(ROOT, "public/js/components/icons.js"), "utf8");
   const craftGuideCode = fs.readFileSync(path.join(ROOT, "public/js/components/craftGuideModal.js"), "utf8");
   const dtfDialsCode = fs.readFileSync(path.join(ROOT, "public/js/components/dtfTempTimerDials.js"), "utf8");
@@ -188,6 +185,8 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
   const collectionModalCode = fs.readFileSync(path.join(ROOT, "public/js/collectionModal.js"), "utf8");
   vm.runInNewContext(
     '"use strict";\n' +
+      stripModuleLines(audioCode) +
+      "\n" +
       stripModuleLines(iconsCode) +
       "\n" +
       stripModuleLines(craftGuideCode) +

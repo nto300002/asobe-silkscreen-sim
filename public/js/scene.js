@@ -63,6 +63,11 @@ export class StudioScene {
     this.clock = new THREE.Clock();
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
+    this._tmpBox = new THREE.Box3();
+    this._tmpSize = new THREE.Vector3();
+    this._tmpCenter = new THREE.Vector3();
+    this._paused = false;
+    this._hasRenderedInitialFrame = false;
 
     // Dynamic canvases for real-time 3D textures
     this.filmCanvas = this._makeCanvas(TEX_SIZE);
@@ -1400,37 +1405,57 @@ export class StudioScene {
 
     // Floating 3D Left-Pointing Arrow indicating "Move Flash Dryer over the Garment!"
     const arrCan = document.createElement("canvas");
-    arrCan.width = 420;
-    arrCan.height = 128;
+    arrCan.width = 540;
+    arrCan.height = 160;
     const actx = arrCan.getContext("2d");
-    actx.clearRect(0, 0, 420, 128);
-    // Bold bright yellow left arrow shape
-    actx.fillStyle = "#facc15";
-    actx.strokeStyle = "#ffffff";
-    actx.lineWidth = 6;
+    actx.clearRect(0, 0, 540, 160);
+    // Clean speech-bubble callout pointing down-right directly at the flash dryer head
+    const bx = 18;
+    const by = 14;
+    const bw = 504;
+    const bh = 86;
+    const br = 22;
+    const tailTipX = 418;
+    const tailTipY = 144;
+    actx.fillStyle = "rgba(15, 23, 42, 0.94)";
+    actx.strokeStyle = "#facc15";
+    actx.lineWidth = 5;
     actx.beginPath();
-    actx.moveTo(16, 64);
-    actx.lineTo(106, 16);
-    actx.lineTo(106, 42);
-    actx.lineTo(404, 42);
-    actx.lineTo(404, 86);
-    actx.lineTo(106, 86);
-    actx.lineTo(106, 112);
+    actx.moveTo(bx + br, by);
+    actx.lineTo(bx + bw - br, by);
+    actx.quadraticCurveTo(bx + bw, by, bx + bw, by + br);
+    actx.lineTo(bx + bw, by + bh - br);
+    actx.quadraticCurveTo(bx + bw, by + bh, bx + bw - br, by + bh);
+    actx.lineTo(tailTipX + 18, by + bh);
+    actx.lineTo(tailTipX, tailTipY);
+    actx.lineTo(tailTipX - 24, by + bh);
+    actx.lineTo(bx + br, by + bh);
+    actx.quadraticCurveTo(bx, by + bh, bx, by + bh - br);
+    actx.lineTo(bx, by + br);
+    actx.quadraticCurveTo(bx, by, bx + br, by);
     actx.closePath();
     actx.fill();
     actx.stroke();
-    actx.fillStyle = "#111827";
+
+    // Small glowing target dot at the pointer tip
+    actx.fillStyle = "#facc15";
+    actx.beginPath();
+    actx.arc(tailTipX, tailTipY + 4, 6, 0, Math.PI * 2);
+    actx.fill();
+
+    actx.fillStyle = "#f8fafc";
     actx.font = "bold 28px 'Noto Sans JP', sans-serif";
     actx.textAlign = "center";
     actx.textBaseline = "middle";
-    actx.fillText("生地の上へ移動（クリック）", 242, 65);
+    actx.fillText("プラテンまでドラッグして移動", bx + bw / 2, by + bh / 2 + 1);
+
     const arrTex = new THREE.CanvasTexture(arrCan);
     arrTex.colorSpace = THREE.SRGBColorSpace;
     this.flashMoveArrow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.32, 0.4),
+      new THREE.PlaneGeometry(1.54, 0.46),
       new THREE.MeshBasicMaterial({ map: arrTex, transparent: true, side: THREE.DoubleSide })
     );
-    this.flashMoveArrow.position.set(3.55, 2.28, 2.55);
+    this.flashMoveArrow.position.set(4.18, 2.38, 2.52);
     this.flashMoveArrow.visible = false;
     this.scene.add(this.flashMoveArrow);
 
@@ -1481,6 +1506,8 @@ export class StudioScene {
 
   setFlashOverPlaten(over) {
     this.state.flashOverPlaten = Boolean(over);
+    this.state.flashDragProgress = this.state.flashOverPlaten ? 1 : 0;
+    this.state.flashDragging = false;
     if (this.flashHeadOutline) {
       this.flashHeadOutline.visible = !this.state.flashOverPlaten;
     }
@@ -1489,11 +1516,20 @@ export class StudioScene {
     }
   }
 
+  setFlashDragProgress(progress, dragging = false) {
+    this.state.flashDragProgress = Math.max(0, Math.min(1, Number(progress) || 0));
+    this.state.flashDragging = Boolean(dragging);
+    if (this.flashMoveArrow) {
+      this.flashMoveArrow.visible =
+        this.state.station === "dry_flash" && !this.state.flashOverPlaten && !this.state.flashDragging;
+    }
+  }
+
   setHoveredFlashDryer(hovered) {
     if (!this.flashHeadOutlineMat) return;
     const canMove = this.state.station === "dry_flash" && !this.state.flashOverPlaten;
     this.flashHeadOutlineMat.color.set(hovered && canMove ? 0x22c55e : 0xffffff);
-    this.canvas.style.cursor = hovered && canMove ? "pointer" : "";
+    this.canvas.style.cursor = hovered && canMove ? "grab" : "";
   }
 
   raycastFlashDryer(clientX, clientY) {
@@ -1515,6 +1551,7 @@ export class StudioScene {
     this.heatPressGarment = hp.heatPressGarment;
     this.heatPressPaper = hp.heatPressPaper;
     this.heatPressPeelHandle = hp.heatPressPeelHandle;
+    this.heatPressPeelArrow = hp.heatPressPeelArrow;
     this.heatPressPeelHand = createPeelPinchHand(THREE);
     this.heatPressPeelHand.position.set(-0.34, 1.21, 0.42);
     this.heatPressPeelHand.visible = false;
@@ -2571,15 +2608,26 @@ export class StudioScene {
         this.packAnimTargets.bagFillTarget = 1;
         this.packAnimTargets.slideArc = null;
         if (!prevBoxed) {
-          // High parabolic lift-and-drop arc OVER the open cardboard box rim (Image 4!)
-          this.packAnimTargets.boxArc = {
-            t: 0,
-            fromItem: this.packItemGroup.position.clone(),
-            toItem: new THREE.Vector3(0.64, 1.12, 0.04),
-            fromBag: this.packOppBagGroup.position.clone(),
-            toBag: new THREE.Vector3(0.64, 1.09, 0.04),
-            peakY: 2.02,
-          };
+          // If the user already dragged the item over the box rim (via setPackingBoxDrag),
+          // settle smoothly straight down into the box instead of bouncing back up to peakY!
+          const distToBox = Math.hypot(
+            this.packItemGroup.position.x - 0.64,
+            this.packItemGroup.position.z - 0.04
+          );
+          if (distToBox >= 0.45) {
+            // High parabolic lift-and-drop arc OVER the open cardboard box rim (button/Enter click from table)
+            this.packAnimTargets.boxArc = {
+              t: 0,
+              fromItem: this.packItemGroup.position.clone(),
+              toItem: new THREE.Vector3(0.64, 1.12, 0.04),
+              fromBag: this.packOppBagGroup.position.clone(),
+              toBag: new THREE.Vector3(0.64, 1.09, 0.04),
+              peakY: 2.02,
+            };
+          } else {
+            this.packAnimTargets.boxArc = null;
+            if (this.packCarryHand) this.packCarryHand.visible = false;
+          }
         }
         this.packAnimTargets.bagPos.set(0.64, 1.09, 0.04);
         this.packAnimTargets.itemPos.set(0.64, 1.12, 0.04);
@@ -2618,10 +2666,22 @@ export class StudioScene {
         if (this.packCarryHand) this.packCarryHand.visible = false;
       }
 
-      // 3) Cardboard box flaps & craft tape
-      this.boxFlapL.rotation.z = taped ? 0 : 2.15;
-      this.boxFlapR.rotation.z = taped ? 0 : -2.15;
-      this.boxTapeStrip.visible = taped;
+      // 3) Cardboard box 4-flap lid closing & craft tape sealing animation target
+      this.packAnimTargets.boxSealTarget = taped ? 1 : 0;
+      if (!taped) {
+        this.packAnimTargets.boxSealProgress = 0;
+        if (this.boxFlapB) this.boxFlapB.rotation.x = -2.05;
+        if (this.boxFlapF) this.boxFlapF.rotation.x = 2.05;
+        if (this.boxFlapL) this.boxFlapL.rotation.z = 2.15;
+        if (this.boxFlapR) this.boxFlapR.rotation.z = -2.15;
+        if (this.boxTapeStrip) {
+          this.boxTapeStrip.visible = false;
+          this.boxTapeStrip.scale.z = 0.001;
+        }
+        if (this.boxTapeTabB) this.boxTapeTabB.visible = false;
+        if (this.boxTapeTabF) this.boxTapeTabF.visible = false;
+        if (this.boxTapeRoll) this.boxTapeRoll.visible = false;
+      }
     }
   }
 
@@ -3392,6 +3452,9 @@ export class StudioScene {
     if (this.heatPressPeelHandle) {
       const pNow = this.heatPressState.peelProgress || 0;
       this.heatPressPeelHandle.visible = Boolean(this.heatPressState.peelReady) && pNow < 0.05;
+      if (this.heatPressPeelArrow) {
+        this.heatPressPeelArrow.visible = Boolean(this.heatPressState.peelReady) && pNow < 0.4;
+      }
     }
     if (carryProgress !== undefined) {
       this.heatPressState.carryProgress = carryProgress;
@@ -3444,6 +3507,15 @@ export class StudioScene {
 
   raycastHeatPress(clientX, clientY) {
     return Boolean(this.raycastHeatPressPart(clientX, clientY));
+  }
+
+  raycastHeatPressPeelHandle(clientX, clientY) {
+    if (!this.heatPressPeelHandle || !this.heatPressPeelHandle.visible) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    return this.raycaster.intersectObjects(this.heatPressPeelHandle.children, true).length > 0;
   }
 
   setDryerAnimation(mode, progress = 0) {
@@ -3635,8 +3707,20 @@ export class StudioScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
+  setPaused(paused) {
+    const next = Boolean(paused);
+    if (this._paused === next) return;
+    this._paused = next;
+    if (!next) {
+      this.clock.getDelta();
+    }
+  }
+
   _animate() {
     requestAnimationFrame(() => this._animate());
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (this._paused && this._hasRenderedInitialFrame) return;
+    this._hasRenderedInitialFrame = true;
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
 
@@ -3820,16 +3904,19 @@ export class StudioScene {
       this.conveyorGlowMat.opacity = this.state.conveyorHeating || this.state.dryerMode === "conveyor" ? 0.58 : 0.12;
     }
 
-    // Smoothly roll the Stand Flash Dryer on its casters over the rotary press platen or park safely clear
+    // Smoothly roll the Stand Flash Dryer on its casters over the rotary press platen or follow drag
     if (this.standFlashGroup) {
-      const targetX = this.state.flashOverPlaten ? FLASH_DRYER_ACTIVE_X : FLASH_DRYER_PARK_X;
-      this.standFlashGroup.position.x += (targetX - this.standFlashGroup.position.x) * Math.min(1, dt * 6);
+      const p = this.state.flashOverPlaten ? 1 : this.state.flashDragProgress || 0;
+      const targetX = FLASH_DRYER_PARK_X + (FLASH_DRYER_ACTIVE_X - FLASH_DRYER_PARK_X) * p;
+      const lerpSpeed = this.state.flashDragging ? 18 : 6;
+      this.standFlashGroup.position.x += (targetX - this.standFlashGroup.position.x) * Math.min(1, dt * lerpSpeed);
     }
     if (this.flashMoveArrow) {
-      const showArr = this.state.station === "dry_flash" && !this.state.flashOverPlaten;
+      const showArr = this.state.station === "dry_flash" && !this.state.flashOverPlaten && !this.state.flashDragging;
       this.flashMoveArrow.visible = showArr;
       if (showArr) {
-        this.flashMoveArrow.position.x = 3.55 - Math.abs(Math.sin(t * 3.4)) * 0.24;
+        this.flashMoveArrow.position.x = 4.18;
+        this.flashMoveArrow.position.y = 2.38 + Math.sin(t * 3.6) * 0.05;
       }
     }
 
@@ -3933,6 +4020,69 @@ export class StudioScene {
       }
       if (this.oppBagHand && this.oppBagHand.visible) {
         this.oppBagHand.position.y = mouthY + 0.02;
+      }
+
+      // 3) 4-phase Cardboard Box Lid Closing & Kraft Tape Sealing Animation!
+      //    Waits cleanly until the garment finishes dropping into the box (pt.boxArc == null), then:
+      //    Phase 1 (0.00..0.28): Front & Back inner dust flaps fold inward flat
+      //    Phase 2 (0.24..0.56): Left & Right outer flaps fold shut smoothly (L slightly leading R)
+      //    Phase 3 (0.56..0.90): 3D kraft tape roll glides back-to-front unrolling the center seam tape
+      //    Phase 4 (0.90..1.00): Front/back tape tabs press down & tape dispenser lifts cleanly away
+      if (pt.boxSealTarget > 0 && !pt.boxArc && pt.boxSealProgress < 1) {
+        pt.boxSealProgress = Math.min(1, pt.boxSealProgress + dt * 0.68);
+        const s = pt.boxSealProgress;
+        const easeOutCubic = (v) => 1 - Math.pow(1 - Math.max(0, Math.min(1, v)), 3);
+        const easeInOut = (v) => {
+          const c = Math.max(0, Math.min(1, v));
+          return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+        };
+
+        // Phase 1: Inner dust flaps (front & back)
+        const pDust = easeOutCubic(s / 0.28);
+        if (this.boxFlapB) this.boxFlapB.rotation.x = -2.05 * (1 - pDust);
+        if (this.boxFlapF) this.boxFlapF.rotation.x = 2.05 * (1 - pDust);
+
+        // Phase 2: Main outer flaps (left slightly ahead of right for natural hand folding)
+        const pFlapL = easeOutCubic((s - 0.24) / 0.28);
+        const pFlapR = easeOutCubic((s - 0.30) / 0.28);
+        if (this.boxFlapL) this.boxFlapL.rotation.z = 2.15 * (1 - pFlapL);
+        if (this.boxFlapR) this.boxFlapR.rotation.z = -2.15 * (1 - pFlapR);
+
+        // Phase 3 & 4: Kraft tape unroll & dispenser glide along center seam
+        const bh = this._boxDims?.bh || 0.52;
+        const bd = this._boxDims?.bd || 0.84;
+        if (s >= 0.56) {
+          const pTape = easeInOut((s - 0.56) / 0.34);
+          if (this.boxTapeStrip) {
+            this.boxTapeStrip.visible = true;
+            this.boxTapeStrip.scale.z = Math.max(0.01, pTape);
+          }
+          if (this.boxTapeTabB) {
+            this.boxTapeTabB.visible = true;
+            const pBackTab = easeOutCubic((s - 0.56) / 0.12);
+            this.boxTapeTabB.scale.y = Math.max(0.05, pBackTab);
+          }
+          if (this.boxTapeTabF) {
+            const showF = s >= 0.88;
+            this.boxTapeTabF.visible = showF;
+            if (showF) {
+              const pFrontTab = easeOutCubic((s - 0.88) / 0.12);
+              this.boxTapeTabF.scale.y = Math.max(0.05, pFrontTab);
+            }
+          }
+          if (this.boxTapeRoll) {
+            if (s < 0.99) {
+              this.boxTapeRoll.visible = true;
+              const lift = s > 0.90 ? easeOutCubic((s - 0.90) / 0.10) * 0.32 : 0;
+              this.boxTapeRoll.position.set(0, bh + 0.115 + lift, -bd / 2 + pTape * bd);
+              if (this.boxTapeRoll.userData.wheel) {
+                this.boxTapeRoll.userData.wheel.rotation.x = pTape * Math.PI * 3.2;
+              }
+            } else {
+              this.boxTapeRoll.visible = false;
+            }
+          }
+        }
       }
     }
 
@@ -4085,6 +4235,11 @@ export class StudioScene {
         const pulse = 1 + Math.sin(t * 6.5) * 0.16;
         this.heatPressPeelHandle.scale.set(pulse, 1, pulse);
       }
+      if (this.heatPressPeelArrow && this.heatPressPeelArrow.visible) {
+        const slide = (Math.sin(t * 4.5) * 0.5 + 0.5) * 0.12;
+        const { baseX, baseY, baseZ } = this.heatPressPeelArrow.userData || { baseX: -0.5, baseY: 1.225, baseZ: 0.57 };
+        this.heatPressPeelArrow.position.set(baseX - slide * 0.72, baseY, baseZ + slide * 0.68);
+      }
     }
     if (this.heatPressLeverGlow && this.heatPressLeverGlow.visible) {
       this.heatPressLeverGlow.material.opacity = 0.45 + Math.sin(t * 5.0) * 0.3;
@@ -4108,19 +4263,17 @@ export class StudioScene {
 
     // Pulse luminous white outline & glow shell around active tutorial target object
     if (this._tutHighlightObj && this._tutOutlineBox && this._tutGlowBox) {
-      const box = new THREE.Box3().setFromObject(this._tutHighlightObj);
-      if (!box.isEmpty()) {
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
+      this._tmpBox.setFromObject(this._tutHighlightObj);
+      if (!this._tmpBox.isEmpty()) {
+        this._tmpBox.getSize(this._tmpSize);
+        this._tmpBox.getCenter(this._tmpCenter);
         const pad = 1.06;
-        const sx = Math.max(0.08, size.x * pad);
-        const sy = Math.max(0.08, size.y * pad);
-        const sz = Math.max(0.08, size.z * pad);
-        this._tutOutlineBox.position.copy(center);
+        const sx = Math.max(0.08, this._tmpSize.x * pad);
+        const sy = Math.max(0.08, this._tmpSize.y * pad);
+        const sz = Math.max(0.08, this._tmpSize.z * pad);
+        this._tutOutlineBox.position.copy(this._tmpCenter);
         this._tutOutlineBox.scale.set(sx, sy, sz);
-        this._tutGlowBox.position.copy(center);
+        this._tutGlowBox.position.copy(this._tmpCenter);
         this._tutGlowBox.scale.set(sx * 1.02, sy * 1.02, sz * 1.02);
         const pulse = 0.55 + Math.sin(t * 6.0) * 0.45;
         this._tutOutlineBox.material.opacity = 0.72 + pulse * 0.28;
@@ -4170,12 +4323,11 @@ export class StudioScene {
     if (!this.renderer?.domElement || !this.camera) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
-    const ndc = new THREE.Vector2(
+    this.pointer.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1
     );
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(ndc, this.camera);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
 
     const targets = [
       { key: "bottle", obj: this.dtfWhiteBottle?.visible ? this.dtfWhiteBottle : null },
@@ -4192,7 +4344,7 @@ export class StudioScene {
     let bestKey = null;
     let bestDist = Infinity;
     for (const t of targets) {
-      const hits = ray.intersectObject(t.obj, true);
+      const hits = this.raycaster.intersectObject(t.obj, true);
       if (hits.length > 0 && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
         bestKey = t.key;

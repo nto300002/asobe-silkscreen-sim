@@ -4,6 +4,7 @@
  */
 import { ART_SIZE } from "../artwork.js";
 import { evaluateQuote, computeQuoteAssessmentProfile } from "../orders.js";
+import { uiIcon } from "../components/icons.js";
 
 export function renderQuoteStage({
   game,
@@ -25,11 +26,14 @@ export function renderQuoteStage({
   getActiveKeyHandler,
   setActiveKeyHandler,
   setOpenPcQuoteAppFn,
+  onAccepted,
 }) {
   studio.setStation("desk");
   setHint("3Dデスク上のPC画面をクリックして、顧客からのメール確認＆見積もり作成を行おう！");
   const o = game.order;
-  const defaultPlate = 8000;
+  const isDtf = o.printMethod === "dtf";
+  const budgetVal = Number(o.budget ?? o.maxBudget ?? o.idealQuote) || 0;
+  const defaultPlate = isDtf ? 0 : 8000;
   const defaultUnit = Math.round((o.idealQuote - defaultPlate) / o.quantity / 50) * 50;
 
   const quotePresets = [
@@ -54,10 +58,10 @@ export function renderQuoteStage({
       label: "Hard",
       sub: "高単価・超厳格",
       colorClass: "gm-preset-hard",
-      plate: defaultPlate + 2000,
+      plate: isDtf ? 0 : defaultPlate + 2000,
       unit: Math.max(
         defaultUnit + 100,
-        Math.round((o.idealQuote * 1.28 - (defaultPlate + 2000)) / o.quantity / 50) * 50
+        Math.round((o.idealQuote * 1.28 - (isDtf ? 0 : defaultPlate + 2000)) / o.quantity / 50) * 50
       ),
     },
   ];
@@ -101,7 +105,7 @@ export function renderQuoteStage({
   mctx.fillRect(0, 0, ART_SIZE, 62);
   mctx.fillStyle = "#ffffff";
   mctx.font = "bold 22px 'Noto Sans JP', sans-serif";
-  mctx.fillText("✉ StudioMail — 受信トレイ (1件の未読)", 20, 40, ART_SIZE - 40);
+  mctx.fillText("StudioMail — 受信トレイ (1件の未読)", 20, 40, ART_SIZE - 40);
 
   const boxX = 24;
   const boxY = 84;
@@ -130,7 +134,7 @@ export function renderQuoteStage({
   curY = drawWrappedLine(`仕様：${o.inkTypeLabel} / ${o.thicknessLabel}（${o.quantity}枚）`, boxX + padX, curY, innerW, 22, 2) + 8;
   mctx.fillStyle = "#86efac";
   mctx.font = "bold 17px 'Noto Sans JP', sans-serif";
-  mctx.fillText(`予算目安：¥${o.budget.toLocaleString()}`, boxX + padX, Math.min(curY, boxY + boxH - 18), innerW);
+  mctx.fillText(`予算目安：¥${budgetVal.toLocaleString()}`, boxX + padX, Math.min(curY, boxY + boxH - 18), innerW);
 
   mctx.fillStyle = "#2563eb";
   mctx.fillRect(68, 376, ART_SIZE - 136, 68);
@@ -150,7 +154,7 @@ export function renderQuoteStage({
 
   function drawGuideCard() {
     panel.innerHTML = `
-      <div class="panel-eyebrow">STEP 1 / 8 • PCで見積もり & 受注</div>
+      <div class="panel-eyebrow">${isDtf ? "STEP 1 / 9 • PCで見積もり & 受注（DTF）" : "STEP 1 / 8 • PCで見積もり & 受注"}</div>
       <h2>${o.clientAvatar} ${o.clientName}</h2>
       <p>3Dデスク上の<strong>PCモニターをクリック</strong>してメール画面を開き、相場感のやり取りを参考に見積金額を決定して送信しましょう。</p>
       <div class="card-box">
@@ -158,14 +162,15 @@ export function renderQuoteStage({
         <div class="meter-label"><span>仕様</span><span>${o.inkTypeLabel} / ${o.thicknessLabel}</span></div>
         <div class="meter-label"><span>基準相場</span><strong>¥${(defaultPlate + defaultUnit * o.quantity).toLocaleString()}</strong></div>
       </div>
-      <button class="btn btn-primary btn-full" id="btn-open-pc-quote">✉ PCでメール＆見積書を開く</button>
+      <button class="btn btn-primary btn-full" id="btn-open-pc-quote">${uiIcon("mail", 16)} PCでメール＆見積書を開く</button>
     `;
     panel.querySelector("#btn-open-pc-quote").addEventListener("click", openPcQuoteApp);
   }
 
   function drawPcQuoteModal() {
     const total = plateFee + unitPrice * o.quantity;
-    const estProfit = total - o.materialCost;
+    const matCost = Number(o.materialCost) || 0;
+    const estProfit = total - matCost;
     const defaultTotal = defaultPlate + defaultUnit * o.quantity;
     const prof = computeQuoteAssessmentProfile(o, total);
     const clientEmail = `${o.designId}@client-order.jp`;
@@ -189,7 +194,7 @@ export function renderQuoteStage({
             <span class="gm-msg-time">10:18</span>
           </div>
           <div class="gm-msg-body" style="color:#e0f2fe;">
-            <span class="gm-hl-cyan">${o.garmentLabel} ${o.quantity}枚</span>をお願いします。予算目安は <span class="gm-hl-budget">¥${o.budget.toLocaleString()}</span> です（高単価ほど査定厳しめ）。
+            <span class="gm-hl-cyan">${o.garmentLabel} ${o.quantity}枚</span>をお願いします。予算目安は <span class="gm-hl-budget">¥${budgetVal.toLocaleString()}</span> です（${isDtf ? "DTFのため製版代¥0・" : ""}高単価ほど査定厳しめ）。
           </div>
         </div>
       </div>
@@ -224,11 +229,11 @@ export function renderQuoteStage({
           <div class="gm-estimate-row">
             <div>
               <div style="font-size:13px;font-weight:700;color:#f8fafc;">製版代</div>
-              <div style="font-size:11px;color:#94a3b8;">基準 ¥${defaultPlate.toLocaleString()}</div>
+              <div style="font-size:11px;color:#94a3b8;">${isDtf ? "DTFは製版不要（固定 ¥0）" : `基準 ¥${defaultPlate.toLocaleString()}`}</div>
             </div>
             <label style="display:inline-flex;align-items:center;gap:5px;">
               <span style="color:#94a3b8;font-weight:700;">¥</span>
-              <input id="pc-q-plate-num" class="gm-price-input" type="number" min="0" max="100000" step="100" value="${plateFee}" aria-label="製版代" />
+              <input id="pc-q-plate-num" class="gm-price-input" type="number" min="0" max="100000" step="100" value="${plateFee}" ${isDtf ? "disabled" : ""} aria-label="製版代" />
             </label>
           </div>
 
@@ -269,7 +274,7 @@ export function renderQuoteStage({
 
     const syncQuoteLiveUI = () => {
       const nextTotal = plateFee + unitPrice * o.quantity;
-      const nextProfit = nextTotal - o.materialCost;
+      const nextProfit = nextTotal - matCost;
       const nextProf = computeQuoteAssessmentProfile(o, nextTotal);
       if (totalEl) totalEl.textContent = `¥${nextTotal.toLocaleString()}`;
       if (profitEl) {
@@ -366,7 +371,11 @@ export function renderQuoteStage({
         game.quotePriceRatio = result.priceRatio;
         pcQuoteModal.classList.add("hidden");
         detachKeyHandler();
-        playStepClearEffect("見積り・受注完了！", () => goToStep("vector"));
+        if (typeof onAccepted === "function") {
+          playStepClearEffect("見積り・受注完了！", () => onAccepted({ ...result, unitPrice, plateFee }));
+        } else {
+          playStepClearEffect("見積り・受注完了！", () => goToStep("vector"));
+        }
       }
     };
 

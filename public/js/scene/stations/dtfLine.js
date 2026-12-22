@@ -208,30 +208,112 @@ export function createDtfLineStation(dtfFilmTexture) {
   printerBase.castShadow = true;
   printer.add(printerBase);
 
-  const printerHoodL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.64), panelWhite);
-  printerHoodL.position.set(-0.66, 1.33, 0);
-  const printerHoodR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.64), panelWhite);
-  printerHoodR.position.set(0.62, 1.33, 0);
-  const printerTopBeam = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.09, 0.24), accentBlue);
-  printerTopBeam.position.set(0, 1.48, -0.2);
-  printer.add(printerHoodL, printerHoodR, printerTopBeam);
+  // Brushed aluminum lower chassis trim strip & front brand plate
+  const lowerTrim = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.024, 0.655), silverSteel);
+  lowerTrim.position.set(0, 0.93, 0);
+  printer.add(lowerTrim);
 
-  // Right-hood control keypad + mini OLED status display
-  const ctrlScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.14, 0.08),
-    new THREE.MeshBasicMaterial({ color: 0x0ea5e9 })
+  const printerHoodL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.64), panelWhite);
+  printerHoodL.position.set(-0.65, 1.34, 0);
+  const printerHoodR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.64), panelWhite);
+  printerHoodR.position.set(0.61, 1.34, 0);
+  const printerTopBeam = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.09, 0.26), accentBlue);
+  printerTopBeam.position.set(0, 1.49, -0.19);
+  const topTrimRail = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.02, 0.03), silverSteel);
+  topTrimRail.position.set(0, 1.535, -0.065);
+  printer.add(printerHoodL, printerHoodR, printerTopBeam, topTrimRail);
+
+  // Side cooling ventilation louver slits on left hood
+  for (let i = 0; i < 4; i++) {
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.014, 0.24), chassisDark);
+    slit.position.set(-0.782, 1.24 + i * 0.042, 0.04);
+    printer.add(slit);
+  }
+
+  // Front-left industrial brand nameplate ("DTF-600 PRO • DUAL i3200")
+  const brandCan = document.createElement("canvas");
+  brandCan.width = 256;
+  brandCan.height = 64;
+  const brCtx = brandCan.getContext?.("2d");
+  if (brCtx) {
+    brCtx.fillStyle = "#0f172a";
+    brCtx.fillRect(0, 0, 256, 64);
+    brCtx.fillStyle = "#38bdf8";
+    brCtx.fillRect(0, 0, 8, 64);
+    brCtx.fillStyle = "#f8fafc";
+    brCtx.font = "900 22px system-ui, sans-serif";
+    brCtx.fillText("DTF-600 PRO", 20, 30);
+    brCtx.fillStyle = "#94a3b8";
+    brCtx.font = "700 13px system-ui, sans-serif";
+    brCtx.fillText("DUAL i3200 • 60cm ROLL", 20, 50);
+  }
+  const brandTex = new THREE.CanvasTexture(brandCan);
+  brandTex.colorSpace = THREE.SRGBColorSpace;
+  const brandPlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.21, 0.052),
+    new THREE.MeshBasicMaterial({ map: brandTex })
   );
-  ctrlScreen.position.set(0.62, 1.38, 0.322);
-  const ctrlPad = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.015), chassisDark);
-  ctrlPad.position.set(0.62, 1.27, 0.322);
-  printer.add(ctrlScreen, ctrlPad);
+  brandPlate.position.set(-0.65, 1.42, 0.322);
+  printer.add(brandPlate);
 
-  // Perforated stainless vacuum print bed + 8 spring-loaded rubber pinch rollers on chrome bar
-  const vacuumBed = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.025, 0.36), silverSteel);
+  // Right-hood detailed OLED control screen + tactile keypad + E-Stop button
+  const oledCan = document.createElement("canvas");
+  oledCan.width = 256;
+  oledCan.height = 128;
+  const oCtx = oledCan.getContext?.("2d");
+  if (oCtx) {
+    oCtx.fillStyle = "#09111f";
+    oCtx.fillRect(0, 0, 256, 128);
+    oCtx.fillStyle = "#0284c7";
+    oCtx.fillRect(0, 0, 256, 26);
+    oCtx.fillStyle = "#ffffff";
+    oCtx.font = "bold 14px monospace";
+    oCtx.fillText("i3200 SYSTEM READY", 10, 18);
+    oCtx.fillStyle = "#38bdf8";
+    oCtx.font = "bold 18px monospace";
+    oCtx.fillText("HEAD 38.5C  VAC ON", 10, 58);
+    oCtx.fillStyle = "#86efac";
+    oCtx.font = "bold 14px monospace";
+    oCtx.fillText("CMYK + W1/W2  1440dpi", 10, 88);
+    oCtx.fillStyle = "#facc15";
+    oCtx.fillRect(10, 102, 236, 12);
+  }
+  const oledTex = new THREE.CanvasTexture(oledCan);
+  oledTex.colorSpace = THREE.SRGBColorSpace;
+  const ctrlBezel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.018), chassisDark);
+  ctrlBezel.position.set(0.61, 1.34, 0.322);
+  const ctrlScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.18, 0.09),
+    new THREE.MeshBasicMaterial({ map: oledTex })
+  );
+  ctrlScreen.position.set(0.61, 1.395, 0.333);
+  printer.add(ctrlBezel, ctrlScreen);
+
+  // Tactile buttons below OLED screen (navigation + print/clean + status LEDs)
+  for (let i = 0; i < 4; i++) {
+    const keyBtn = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.022, 0.012), i === 0 ? accentBlue : silverSteel);
+    keyBtn.position.set(0.545 + i * 0.043, 1.305, 0.334);
+    printer.add(keyBtn);
+  }
+  const printerEStopBase = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.014, 14), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }));
+  printerEStopBase.rotation.x = Math.PI / 2;
+  printerEStopBase.position.set(0.68, 1.25, 0.332);
+  const printerEStopBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.018, 14), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.32 }));
+  printerEStopBtn.rotation.x = Math.PI / 2;
+  printerEStopBtn.position.set(0.68, 1.25, 0.344);
+  printer.add(printerEStopBase, printerEStopBtn);
+
+  // Perforated stainless vacuum print bed with suction grooves + 8 spring-loaded rubber pinch rollers
+  const vacuumBed = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.025, 0.36), silverSteel);
   vacuumBed.position.set(-0.04, 1.17, 0.04);
   printer.add(vacuumBed);
+  for (let i = 0; i < 9; i++) {
+    const groove = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.004, 0.3), chassisDark);
+    groove.position.set(-0.44 + i * 0.1, 1.184, 0.04);
+    printer.add(groove);
+  }
 
-  const pinchShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.02, 12), silverSteel);
+  const pinchShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.0, 12), silverSteel);
   pinchShaft.rotation.z = Math.PI / 2;
   pinchShaft.position.set(-0.04, 1.225, -0.07);
   printer.add(pinchShaft);
@@ -247,37 +329,47 @@ export function createDtfLineStation(dtfFilmTexture) {
 
   // Right-side Capping Station (where dual i3200 heads park for cleaning & capping)
   const capStation = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.16), chassisDark);
-  capStation.position.set(0.42, 1.18, 0.0);
+  capStation.position.set(0.4, 1.18, 0.0);
   const capPad1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.09), rubberBlack);
-  capPad1.position.set(0.39, 1.21, 0.0);
+  capPad1.position.set(0.37, 1.21, 0.0);
   const capPad2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.09), rubberBlack);
-  capPad2.position.set(0.45, 1.21, 0.0);
+  capPad2.position.set(0.43, 1.21, 0.0);
   printer.add(capStation, capPad1, capPad2);
 
-  // Clear acrylic front viewing cover with stainless lift handle
-  const viewingLid = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.25, 0.38), glassMat);
-  viewingLid.position.set(-0.04, 1.33, 0.13);
-  const lidHandle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 0.025), silverSteel);
-  lidHandle.position.set(-0.04, 1.23, 0.33);
-  printer.add(viewingLid, lidHandle);
+  // Recessed sloped polycarbonate top inspection hood (elevated cleanly ABOVE the film path — zero clipping!)
+  const viewingLid = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.014, 0.24), glassMat);
+  viewingLid.position.set(-0.04, 1.485, 0.05);
+  viewingLid.rotation.x = 0.22;
+  const lidFrameFront = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.016, 0.018), chassisDark);
+  lidFrameFront.position.set(-0.04, 1.458, 0.17);
+  printer.add(viewingLid, lidFrameFront);
 
   // Internal polished linear guide rail + dual-head Print Carriage + cable drag-chain
-  const guideRail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.2, 12), silverSteel);
+  const guideRail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.16, 14), silverSteel);
   guideRail.rotation.z = Math.PI / 2;
-  guideRail.position.set(-0.02, 1.35, -0.02);
+  guideRail.position.set(-0.04, 1.35, -0.02);
   printer.add(guideRail);
 
   const dtfCarriage = new THREE.Group();
   dtfCarriage.position.set(-0.28, 1.3, 0.0);
-  const carBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 0.17), chassisDark);
-  const carCap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.035, 0.15), accentBlue);
-  carCap.position.y = 0.085;
-  // Twin silver i3200 damper manifolds visible on top
-  for (const dx of [-0.045, 0.045]) {
-    const headBlock = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.04, 0.11), silverSteel);
+  const carBody = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, 0.17), chassisDark);
+  const carCap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.15), accentBlue);
+  carCap.position.y = 0.088;
+  // Twin silver i3200 damper manifolds visible on underside + 5 mini CMYK+W dampers on top
+  for (const dx of [-0.048, 0.048]) {
+    const headBlock = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.04, 0.11), silverSteel);
     headBlock.position.set(dx, -0.075, 0);
     dtfCarriage.add(headBlock);
   }
+  const damperHexes = [0x06b6d4, 0xec4899, 0xfacc15, 0x18181b, 0xf8fafc];
+  damperHexes.forEach((hex, idx) => {
+    const dm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.022, 0.032, 0.034),
+      new THREE.MeshStandardMaterial({ color: hex, roughness: 0.25 })
+    );
+    dm.position.set(-0.064 + idx * 0.032, 0.116, -0.01);
+    dtfCarriage.add(dm);
+  });
   const carLed = new THREE.Mesh(
     new THREE.SphereGeometry(0.013, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
@@ -286,12 +378,12 @@ export function createDtfLineStation(dtfFilmTexture) {
   dtfCarriage.add(carBody, carCap, carLed);
   printer.add(dtfCarriage);
 
-  // Cable drag-chain (ケーブルベア) bar spanning behind the carriage
-  const dragChain = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.032, 0.045), rubberBlack);
-  dragChain.position.set(0.06, 1.4, -0.07);
+  // Segmented cable drag-chain (ケーブルベア) bar spanning behind the carriage
+  const dragChain = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.034, 0.048), rubberBlack);
+  dragChain.position.set(0.04, 1.4, -0.075);
   printer.add(dragChain);
 
-  // Rear 60cm PET film supply roll on twin tension arms
+  // Rear 60cm PET film supply roll with locking flange collars
   const supplySpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.06, 12), silverSteel);
   supplySpindle.rotation.z = Math.PI / 2;
   supplySpindle.position.set(-0.04, 0.88, -0.44);
@@ -301,7 +393,24 @@ export function createDtfLineStation(dtfFilmTexture) {
   );
   supplyRoll.rotation.z = Math.PI / 2;
   supplyRoll.position.set(-0.04, 0.88, -0.44);
+  for (const fx of [-0.49, 0.41]) {
+    const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.018, 20), chassisDark);
+    flange.rotation.z = Math.PI / 2;
+    flange.position.set(fx, 0.88, -0.44);
+    printer.add(flange);
+  }
   printer.add(supplySpindle, supplyRoll);
+
+  // Front lower media tension / auto take-up bar (authentic commercial 60cm DTF frame detail)
+  const tensionBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.08, 14), silverSteel);
+  tensionBar.rotation.z = Math.PI / 2;
+  tensionBar.position.set(-0.04, 0.56, 0.36);
+  for (const ax of [-0.56, 0.48]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.035, 0.38), chassisDark);
+    arm.position.set(ax, 0.56, 0.18);
+    printer.add(arm);
+  }
+  printer.add(tensionBar);
 
   // External 5-Tank Bulk Ink System (C, M, Y, K + tall White tank with visible circulation paddle & LED)
   const inkRack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.045, 0.6), chassisDark);
@@ -398,11 +507,16 @@ export function createDtfLineStation(dtfFilmTexture) {
   dtfWhiteBottle.visible = false;
   printer.add(dtfWhiteBottle);
 
-  // Front Pre-Heating Arch Platen & live printed 60cm PET film sheet exiting printer
-  const frontPlaten = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.05, 0.36), silverSteel);
-  frontPlaten.position.set(-0.04, 1.12, 0.44);
+  // Front Post-Print Heating Apron (matte charcoal anodized heater bed) & live printed 60cm PET film
+  const frontPlaten = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.045, 0.38), chassisDark);
+  frontPlaten.position.set(-0.04, 1.11, 0.44);
   frontPlaten.rotation.x = 0.28;
-  printer.add(frontPlaten);
+  const frontHeaterGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.86, 0.008, 0.024),
+    new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.55 })
+  );
+  frontHeaterGlow.position.set(-0.04, 1.075, 0.625);
+  printer.add(frontPlaten, frontHeaterGlow);
 
   const dtfFilmSheet = new THREE.Mesh(
     new THREE.PlaneGeometry(0.84, 0.64),

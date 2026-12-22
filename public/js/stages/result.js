@@ -4,6 +4,7 @@
  */
 import { submitScore } from "../api.js";
 import { computeFinalAssessment } from "../scoring.js";
+import { uiIcon } from "../components/icons.js";
 
 export function renderResultStage({
   game,
@@ -22,7 +23,7 @@ export function renderResultStage({
   showTitleOverlay,
 }) {
   studio.setStation("showcase");
-  if (game.artisanMode) setGuideHidden(false);
+  setGuideHidden(false);
   setHint("完成作品を3D展示中！「保存して終了」または「保存せず終了」を選んでください");
 
   const plateScore = Math.round((game.scores.emulsion + game.scores.exposure + game.scores.washout) / 3);
@@ -115,7 +116,7 @@ export function renderResultStage({
         ${strictness > 1.02 ? `<span>高単価による厳格査定補正</span><strong style="color:#fde047;">素点 ${rawTotalScore}点 → ${totalScore}点（${strictness}倍）</strong>` : ""}
         <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">獲得粗利</span>
         <strong style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);color:#86efac;">¥${game.profit.toLocaleString()}</strong>
-        <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">⏱ 印刷時給${st.isArtisan ? "【🔥職人厳格基準】" : ""}（印刷〜梱包 ${printTimeJp}）</span>
+        <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">${uiIcon("timer", 14)} 印刷時給${st.isArtisan ? `【${uiIcon("flame", 13)} 職人厳格基準】` : ""}（印刷〜梱包 ${printTimeJp}）</span>
         <strong style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);color:#fde047;">¥${st.hourlyWage.toLocaleString()} / 時（${st.rank}）</strong>
       </div>
     </div>

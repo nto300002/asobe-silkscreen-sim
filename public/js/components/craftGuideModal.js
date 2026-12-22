@@ -4,6 +4,8 @@
  * - In-Game mode (currentStep = "quote" | "dtf_rip" | ...): highlights current step & position within the full workflow.
  */
 
+import { uiIcon } from "./icons.js";
+
 export const CRAFT_GUIDES = {
   dtf: {
     id: "dtf",
@@ -346,6 +348,13 @@ export function createCraftGuideModal() {
     modalEl.setAttribute("aria-modal", "true");
     modalEl.setAttribute("aria-label", guide.title);
 
+    const escapeAttr = (str) =>
+      String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
     modalEl.innerHTML = `
       <div class="cg-modal-shell">
         <div class="cg-modal-head">
@@ -386,7 +395,7 @@ export function createCraftGuideModal() {
           ${
             guide.shortcuts?.length
               ? `<div class="cg-shortcut-bar">
-                  <span class="cg-shortcut-label">⌨ ショートカット：</span>
+                  <span class="cg-shortcut-label">${uiIcon("keyboard", 14)} ショートカット：</span>
                   ${guide.shortcuts
                     .map((s) => `<span class="cg-shortcut-chip"><kbd class="cg-kbd">${s.key}</kbd>${s.label}</span>`)
                     .join("")}
@@ -395,20 +404,19 @@ export function createCraftGuideModal() {
           }
 
           <div class="cg-section">
-            <div class="cg-section-title">⚙ 登場する機材と操作イメージ</div>
+            <div class="cg-section-title">${uiIcon("settings", 15)} 登場する機材と操作イメージ <span class="cg-hover-hint">（ホバーで説明を表示）</span></div>
             <div class="cg-machine-grid">
               ${(guide.machines || [])
                 .map((m) => {
                   const isActive = Boolean(curStepObj && m.stepKeys?.includes(curStepObj.key));
                   return `
-                    <div class="cg-machine-card ${isActive ? "is-active" : ""}">
+                    <div class="cg-machine-card cg-has-tip ${isActive ? "is-active" : ""}" tabindex="0" data-cg-tip-title="${escapeAttr(m.title)}" data-cg-tip="${escapeAttr(m.desc)}">
                       <div class="cg-machine-img-wrap">
                         <img class="cg-zoomable-img" src="${m.img}" alt="${m.title}" data-caption="${m.title}（${m.stepRange}）" loading="lazy" title="クリックで拡大" />
                         <span class="cg-machine-step-pill">${m.stepRange}</span>
                       </div>
                       <div class="cg-machine-meta">
                         <strong>${m.title}</strong>
-                        <span>${m.desc}</span>
                       </div>
                     </div>
                   `;
@@ -419,18 +427,17 @@ export function createCraftGuideModal() {
 
           <div class="cg-two-col">
             <div class="cg-section">
-              <div class="cg-section-title">📋 各工程で行うこと</div>
+              <div class="cg-section-title">📋 各工程で行うこと <span class="cg-hover-hint">（ホバーで説明）</span></div>
               <div class="cg-step-list">
                 ${guide.steps
                   .map((st, idx) => {
                     const isCur = idx === curIdx;
                     const isDone = curIdx >= 0 && idx < curIdx;
                     return `
-                      <div class="cg-step-item ${isCur ? "is-current" : ""} ${isDone ? "is-done" : ""}">
+                      <div class="cg-step-item cg-has-tip ${isCur ? "is-current" : ""} ${isDone ? "is-done" : ""}" tabindex="0" data-cg-tip-title="${escapeAttr(`STEP ${st.num}：${st.title}`)}" data-cg-tip="${escapeAttr(st.desc)}">
                         <span class="cg-step-num">${isDone ? "✓" : st.num}</span>
                         <div>
                           <strong>${st.title}</strong>
-                          <span>${st.desc}</span>
                         </div>
                       </div>
                     `;
@@ -440,16 +447,15 @@ export function createCraftGuideModal() {
             </div>
 
             <div class="cg-section">
-              <div class="cg-section-title">📖 よく出る用語集</div>
+              <div class="cg-section-title">📖 よく出る用語集 <span class="cg-hover-hint">（ホバーで説明）</span></div>
               <div class="cg-glossary-list">
                 ${guide.glossary
                   .map(
                     (g) => `
-                    <div class="cg-gloss-item cg-gloss-with-img">
+                    <div class="cg-gloss-item cg-gloss-with-img cg-has-tip" tabindex="0" data-cg-tip-title="${escapeAttr(g.term)}" data-cg-tip="${escapeAttr(g.def)}">
                       ${g.img ? `<img class="cg-gloss-thumb cg-zoomable-img" src="${g.img}" alt="${g.term}" data-caption="${g.term}" loading="lazy" title="クリックで拡大" />` : ""}
                       <div>
                         <strong>${g.term}</strong>
-                        <span>${g.def}</span>
                       </div>
                     </div>
                   `
@@ -460,9 +466,70 @@ export function createCraftGuideModal() {
           </div>
         </div>
       </div>
+      <div class="cg-hover-bubble hidden" id="cg-hover-bubble" role="tooltip">
+        <strong class="cg-hover-bubble-title"></strong>
+        <p class="cg-hover-bubble-body"></p>
+      </div>
     `;
 
     document.body.appendChild(modalEl);
+
+    const bubbleEl = modalEl.querySelector("#cg-hover-bubble");
+    const bubbleTitleEl = bubbleEl?.querySelector(".cg-hover-bubble-title");
+    const bubbleBodyEl = bubbleEl?.querySelector(".cg-hover-bubble-body");
+    let activeTipHost = null;
+
+    const hideHoverBubble = () => {
+      activeTipHost = null;
+      if (bubbleEl) bubbleEl.classList.add("hidden");
+    };
+
+    const showHoverBubble = (host) => {
+      if (!bubbleEl || !host) return;
+      const tipText = host.getAttribute("data-cg-tip");
+      if (!tipText) return;
+      const tipTitle = host.getAttribute("data-cg-tip-title") || "";
+      activeTipHost = host;
+      if (bubbleTitleEl) bubbleTitleEl.textContent = tipTitle;
+      if (bubbleBodyEl) bubbleBodyEl.textContent = tipText;
+      bubbleEl.classList.remove("hidden", "is-above", "is-below");
+      bubbleEl.style.left = "-9999px";
+      bubbleEl.style.top = "-9999px";
+
+      const rect = host.getBoundingClientRect();
+      const bRect = bubbleEl.getBoundingClientRect();
+      const margin = 12;
+      const gap = 10;
+      const centerX = rect.left + rect.width / 2;
+      const clampedLeft = Math.max(margin, Math.min(window.innerWidth - bRect.width - margin, centerX - bRect.width / 2));
+      const preferAbove = rect.top - bRect.height - gap >= margin;
+      const top = preferAbove ? rect.top - bRect.height - gap : Math.min(window.innerHeight - bRect.height - margin, rect.bottom + gap);
+      const arrowOffset = Math.max(16, Math.min(bRect.width - 16, centerX - clampedLeft));
+
+      bubbleEl.style.left = `${Math.round(clampedLeft)}px`;
+      bubbleEl.style.top = `${Math.round(top)}px`;
+      bubbleEl.style.setProperty("--cg-arrow-x", `${Math.round(arrowOffset)}px`);
+      bubbleEl.classList.add(preferAbove ? "is-above" : "is-below");
+    };
+
+    modalEl.addEventListener("mouseover", (e) => {
+      const host = e.target?.closest?.("[data-cg-tip]");
+      if (host) {
+        if (host !== activeTipHost) showHoverBubble(host);
+      } else if (activeTipHost) {
+        hideHoverBubble();
+      }
+    });
+    modalEl.addEventListener("mouseleave", hideHoverBubble);
+    modalEl.addEventListener("focusin", (e) => {
+      const host = e.target?.closest?.("[data-cg-tip]");
+      if (host) showHoverBubble(host);
+    });
+    modalEl.addEventListener("focusout", (e) => {
+      const next = e.relatedTarget?.closest?.("[data-cg-tip]");
+      if (!next) hideHoverBubble();
+    });
+    modalEl.querySelector(".cg-modal-body")?.addEventListener("scroll", hideHoverBubble, { passive: true });
     modalEl.querySelector("#cg-close-btn")?.addEventListener("click", close);
     modalEl.addEventListener("click", (e) => {
       if (e.target === modalEl) {

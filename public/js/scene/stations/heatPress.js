@@ -116,6 +116,43 @@ export function createHeatPressStation(THREE, { garmentTexture, makeRectCanvas }
   peelHandleGroup.userData = { ringMat: peelRingMat, coreMat: peelCoreMat };
   group.add(peelHandleGroup);
 
+  // 2d) Glowing 3D pull-direction arrow extending from the peel circle toward the player camera (-X, +Z)
+  const peelArrowGroup = new THREE.Group();
+  const arrowCan = makeRectCanvas(256, 128);
+  const actx = arrowCan.getContext("2d");
+  actx.clearRect(0, 0, 256, 128);
+  actx.fillStyle = "#4ade80";
+  actx.strokeStyle = "#ffffff";
+  actx.lineWidth = 7;
+  actx.beginPath();
+  actx.moveTo(240, 64);
+  actx.lineTo(148, 16);
+  actx.lineTo(148, 42);
+  actx.lineTo(24, 42);
+  actx.lineTo(24, 86);
+  actx.lineTo(148, 86);
+  actx.lineTo(148, 112);
+  actx.closePath();
+  actx.fill();
+  actx.stroke();
+  const arrowTex = new THREE.CanvasTexture(arrowCan);
+  arrowTex.colorSpace = THREE.SRGBColorSpace;
+  const peelArrowMat = new THREE.MeshBasicMaterial({
+    map: arrowTex,
+    transparent: true,
+    opacity: 0.94,
+    side: THREE.DoubleSide,
+  });
+  const peelArrowPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), peelArrowMat);
+  peelArrowPlane.rotation.x = -Math.PI / 2;
+  // Local +X points along pull direction (-0.58, 0, +0.54) -> rotate Y so +X aims toward (-0.58, +0.54)
+  peelArrowGroup.rotation.y = Math.atan2(-0.54, -0.58);
+  peelArrowGroup.add(peelArrowPlane);
+  peelArrowGroup.position.set(-0.5, 1.225, 0.57);
+  peelArrowGroup.visible = false;
+  peelArrowGroup.userData = { baseX: -0.5, baseY: 1.225, baseZ: 0.57, mat: peelArrowMat };
+  group.add(peelArrowGroup);
+
   // 3) Rear Hinge Column + Blue-Backlit Digital Console (165°C / 12s)
   const rearTower = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.24), matteBlack);
   rearTower.position.set(0, 1.2, -0.44);
@@ -263,6 +300,7 @@ export function createHeatPressStation(THREE, { garmentTexture, makeRectCanvas }
     heatPressGarment,
     heatPressPaper,
     heatPressPeelHandle: peelHandleGroup,
+    heatPressPeelArrow: peelArrowGroup,
     heatPressPivot,
     heatPressCarryGroup,
     heatPressLeverGlow: leverGlowRing,

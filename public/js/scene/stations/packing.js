@@ -352,7 +352,7 @@ export function buildPackingStation() {
   this.packItemGroup.add(this.packCarryHand);
   this.boxStationGroup.add(this.packItemGroup);
 
-  // Smooth animation targets & realistic mouth-entry + high-arc box drop trajectory state
+  // Smooth animation targets & realistic mouth-entry + high-arc box drop + 4-flap lid close & tape seal state
   this.packAnimTargets = {
     itemPos: new THREE.Vector3(-0.16, 1.03, 0.08),
     bagPos: new THREE.Vector3(-0.82, 1.02, 0.08),
@@ -364,6 +364,8 @@ export function buildPackingStation() {
     foldProgress: 0,
     slideArc: null, // { t, from, entry, to }
     boxArc: null,   // { t, fromItem, toItem, fromBag, toBag, peakY }
+    boxSealTarget: 0,
+    boxSealProgress: 0,
   };
 
   // Right on table: Realistic Kraft Cardboard Shipping Box with foldable top flaps + label
@@ -439,26 +441,82 @@ export function buildPackingStation() {
   );
   boxLabel.position.set(0, bh * 0.52, bd / 2 + 0.018);
 
-  // Foldable left & right cardboard flaps (hinged at top edges, with corrugated cross-section cut edges!)
+  // Foldable 4-flap cardboard lid: front/back inner dust flaps + left/right outer flaps!
   const flapMats = [kraftEdgeMat, kraftEdgeMat, kraftMat, kraftInner, kraftEdgeMat, kraftEdgeMat];
+  const dustFlapD = 0.26;
+  this.boxFlapB = new THREE.Group();
+  this.boxFlapB.position.set(0, bh - 0.012, -bd / 2);
+  const flapBMesh = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.05, 0.02, dustFlapD), flapMats);
+  flapBMesh.position.z = dustFlapD / 2;
+  this.boxFlapB.add(flapBMesh);
+
+  this.boxFlapF = new THREE.Group();
+  this.boxFlapF.position.set(0, bh - 0.012, bd / 2);
+  const flapFMesh = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.05, 0.02, dustFlapD), flapMats);
+  flapFMesh.position.z = -dustFlapD / 2;
+  this.boxFlapF.add(flapFMesh);
+
   this.boxFlapL = new THREE.Group();
-  this.boxFlapL.position.set(-bw / 2, bh, 0);
+  this.boxFlapL.position.set(-bw / 2, bh + 0.004, 0);
   const flapLMesh = new THREE.Mesh(new THREE.BoxGeometry(bw / 2, 0.024, bd - 0.02), flapMats);
   flapLMesh.position.x = bw / 4;
   this.boxFlapL.add(flapLMesh);
 
   this.boxFlapR = new THREE.Group();
-  this.boxFlapR.position.set(bw / 2, bh, 0);
+  this.boxFlapR.position.set(bw / 2, bh + 0.004, 0);
   const flapRMesh = new THREE.Mesh(new THREE.BoxGeometry(bw / 2, 0.024, bd - 0.02), flapMats);
   flapRMesh.position.x = -bw / 4;
   this.boxFlapR.add(flapRMesh);
 
-  // Craft tape sealing the closed top flaps
-  this.boxTapeStrip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, bd + 0.04), tapeMat);
-  this.boxTapeStrip.position.set(0, bh + 0.02, 0);
+  // Craft tape strip anchored at back seam (-bd/2) so scaling Z unrolls cleanly back-to-front!
+  this.boxTapeStrip = new THREE.Group();
+  this.boxTapeStrip.position.set(0, bh + 0.022, -bd / 2);
+  const tapeTopMesh = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.01, bd + 0.01), tapeMat);
+  tapeTopMesh.position.z = (bd + 0.01) / 2;
+  this.boxTapeStrip.add(tapeTopMesh);
+  this.boxTapeStrip.scale.z = 0.001;
   this.boxTapeStrip.visible = false;
 
-  [boxBottom, boxFront, boxBack, boxLeft, boxRight, flapLMesh, flapRMesh, boxLabel].forEach((m) => {
+  // Front & back vertical tape fold-down tabs (press down onto the box walls at end of tape stroke)
+  const tabH = 0.12;
+  this.boxTapeTabB = new THREE.Group();
+  this.boxTapeTabB.position.set(0, bh + 0.02, -bd / 2 - 0.016);
+  const tabBMesh = new THREE.Mesh(new THREE.BoxGeometry(0.095, tabH, 0.008), tapeMat);
+  tabBMesh.position.y = -tabH / 2;
+  this.boxTapeTabB.add(tabBMesh);
+  this.boxTapeTabB.visible = false;
+
+  this.boxTapeTabF = new THREE.Group();
+  this.boxTapeTabF.position.set(0, bh + 0.02, bd / 2 + 0.016);
+  const tabFMesh = new THREE.Mesh(new THREE.BoxGeometry(0.095, tabH, 0.008), tapeMat);
+  tabFMesh.position.y = -tabH / 2;
+  this.boxTapeTabF.add(tabFMesh);
+  this.boxTapeTabF.visible = false;
+
+  // 3D Kraft Packing Tape Roll + Dispenser Cutter gliding along the seam during sealing animation
+  this.boxTapeRoll = new THREE.Group();
+  const rollOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.092, 20), tapeMat);
+  rollOuter.rotation.z = Math.PI / 2;
+  const rollCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.048, 0.048, 0.096, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 })
+  );
+  rollCore.rotation.z = Math.PI / 2;
+  const rollDispenser = new THREE.Mesh(
+    new THREE.BoxGeometry(0.104, 0.055, 0.13),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.42, metalness: 0.15 })
+  );
+  rollDispenser.position.set(0, -0.025, 0.068);
+  const rollWheel = new THREE.Group();
+  rollWheel.add(rollOuter, rollCore);
+  this.boxTapeRoll.userData.wheel = rollWheel;
+  this.boxTapeRoll.add(rollWheel, rollDispenser);
+  this.boxTapeRoll.position.set(0, bh + 0.12, -bd / 2);
+  this.boxTapeRoll.visible = false;
+
+  this._boxDims = { bw, bh, bd };
+
+  [boxBottom, boxFront, boxBack, boxLeft, boxRight, flapLMesh, flapRMesh, flapBMesh, flapFMesh, boxLabel].forEach((m) => {
     m.userData.packTarget = "box";
   });
   this.cardboardBoxGroup.add(
@@ -468,9 +526,14 @@ export function buildPackingStation() {
     boxLeft,
     boxRight,
     boxLabel,
+    this.boxFlapB,
+    this.boxFlapF,
     this.boxFlapL,
     this.boxFlapR,
-    this.boxTapeStrip
+    this.boxTapeStrip,
+    this.boxTapeTabB,
+    this.boxTapeTabF,
+    this.boxTapeRoll
   );
   this.boxStationGroup.add(this.cardboardBoxGroup);
   this.boxStationGroup.visible = false;

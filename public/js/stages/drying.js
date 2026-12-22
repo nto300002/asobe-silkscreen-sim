@@ -14,6 +14,14 @@ import {
   evaluateCuringResult,
   isHandheldDryer,
 } from "../curingRules.js";
+import {
+  startDryerLoopSfx,
+  stopDryerLoopSfx,
+  playConveyorSwitchSfx,
+  syncConveyorMachineSfx,
+  playHeatPressClampSfx,
+  playHeatPressReleaseSfx,
+} from "../audio.js";
 
 export function renderDryingStage(deps) {
   const {
@@ -227,11 +235,15 @@ export function renderDryingStage(deps) {
     if (running || game.selectedDryerId !== "conveyor") return;
     if (key === "speed_std") {
       game.conveyorSpeed = "standard";
+      playConveyorSwitchSfx("speed");
+      syncConveyorMachineSfx({ power: convPower, belt: convBelt, heat: convHeat, speed: game.conveyorSpeed });
       updateDryerActionButtons();
       return;
     }
     if (key === "speed_slow") {
       game.conveyorSpeed = "slow";
+      playConveyorSwitchSfx("speed");
+      syncConveyorMachineSfx({ power: convPower, belt: convBelt, heat: convHeat, speed: game.conveyorSpeed });
       updateDryerActionButtons();
       return;
     }
@@ -244,6 +256,8 @@ export function renderDryingStage(deps) {
     } else {
       return;
     }
+    playConveyorSwitchSfx(key);
+    syncConveyorMachineSfx({ power: convPower, belt: convBelt, heat: convHeat, speed: game.conveyorSpeed || "standard" });
     studio.setConveyorSwitches({ power: convPower, belt: convBelt, heat: convHeat });
     updateDryerActionButtons();
   }
@@ -344,7 +358,7 @@ export function renderDryingStage(deps) {
       btnMoveFlash.className = `btn ${flashPositioned ? "btn-ok" : "btn-uv"} btn-full`;
       btnMoveFlash.textContent = flashPositioned
         ? "✓ ① プラテンの真上へ移動済み"
-        : "① 金属ハンドルを引いてプラテンの真上へ移動する";
+        : "① フラッシュドライヤーをプラテンまでドラッグして移動";
 
       flashTimerBox.classList.toggle("hidden", !flashPositioned || running);
       if (flashTimerReadout) flashTimerReadout.textContent = `${flashTimerSec}秒`;
@@ -385,6 +399,8 @@ export function renderDryingStage(deps) {
 
   function selectDryerById(dryerId) {
     if (running) return;
+    clearStageReady();
+    stopDryerLoopSfx();
     game.selectedDryerId = dryerId;
     game.hairDryActive = false;
     game.hairDryFinishFn = null;
@@ -524,6 +540,7 @@ export function renderDryingStage(deps) {
 
   btnTryAnother.addEventListener("click", () => {
     stopDryerTimer();
+    stopDryerLoopSfx();
     running = false;
     game.dryRunning = false;
     game.hpDragMode = null;
@@ -564,10 +581,17 @@ export function renderDryingStage(deps) {
     clearStageReady();
 
     studio.setStation(`dry_${dryer.id}`);
-    if (dryer.id === "flash") studio.setFlashOverPlaten(true);
-    if (dryer.id === "conveyor") studio.setConveyorSwitches({ power: true, belt: true, heat: true });
+    if (dryer.id === "flash") {
+      studio.setFlashOverPlaten(true);
+      startDryerLoopSfx("flash");
+    }
+    if (dryer.id === "conveyor") {
+      studio.setConveyorSwitches({ power: true, belt: true, heat: true });
+      syncConveyorMachineSfx({ power: true, belt: true, heat: true, speed: game.conveyorSpeed || "standard" });
+    }
     if (dryer.id === "heatpress") {
       studio.setHeatPressState({ garmentPlaced: true, closed: true, pressing: true, steam: false });
+      playHeatPressClampSfx();
       game.heatPressUi = { placed: true, running: true, remSec: 12, pct: 0 };
       updateToolSwitchBar();
     }
@@ -603,6 +627,7 @@ export function renderDryingStage(deps) {
 
     function completeDrying() {
       stopDryerTimer();
+      stopDryerLoopSfx();
       running = false;
       game.dryRunning = false;
       if (dryer.id === "flash") {
@@ -615,6 +640,7 @@ export function renderDryingStage(deps) {
       if (dryer.id === "heatpress") {
         // Automatically swing clamshell open (Right reference image) with rising steam!
         studio.setHeatPressState({ garmentPlaced: true, closed: false, pressing: false, steam: true });
+        playHeatPressReleaseSfx();
         game.heatPressUi = { placed: true, running: false, remSec: 0, pct: 100 };
         updateToolSwitchBar();
       }

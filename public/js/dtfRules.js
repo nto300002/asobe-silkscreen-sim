@@ -382,6 +382,8 @@ export function detectCanvasHorizontalSymmetry(sourceCanvas) {
 export function evaluateDtfRipSettings({
   mirrorOn = false,
   initiallyFlipped = true,
+  flipYOn = false,
+  initiallyFlippedY = false,
   whiteUnderbase = 70,
   chokeOn = true,
   symmetricChecked = false,
@@ -393,12 +395,15 @@ export function evaluateDtfRipSettings({
   const recWhite = order?.dtfSpec?.recommendedWhite ?? 70;
   const symmetric = Boolean(isDesignSymmetric || order?.isSymmetric);
   const isFlippedAfterAction = Boolean(initiallyFlipped) !== Boolean(mirrorOn);
-  const isOrientationCorrect = symmetric || !isFlippedAfterAction;
+  const isFlippedYAfterAction = Boolean(initiallyFlippedY) !== Boolean(flipYOn);
+  const isHorizontalCorrect = symmetric || !isFlippedAfterAction;
+  const isVerticalCorrect = !isFlippedYAfterAction;
+  const isOrientationCorrect = isHorizontalCorrect && isVerticalCorrect;
 
   if (!symmetric) {
-    if (!isOrientationCorrect) {
+    if (!isHorizontalCorrect) {
       penalty += 35;
-      issues.push("印刷データの向きが原本と反転しています（鏡文字・逆向き事故） (-35点)");
+      issues.push("印刷データの左右が原本と反転しています（鏡文字・逆向き事故） (-35点)");
     }
     if (symmetricChecked) {
       penalty += 10;
@@ -407,6 +412,11 @@ export function evaluateDtfRipSettings({
   } else if (!symmetricChecked) {
     penalty += 5;
     issues.push("左右対称デザインの見落とし（対称チェック未記入） (-5点)");
+  }
+
+  if (!isVerticalCorrect) {
+    penalty += 35;
+    issues.push("印刷データが上下逆さまのままです（上下反転ミス） (-35点)");
   }
 
   if (Number(whiteUnderbase) < recWhite) {
@@ -423,6 +433,7 @@ export function evaluateDtfRipSettings({
     isDesignSymmetric: symmetric,
     isOrientationCorrect,
     isFlippedAfterAction: symmetric ? false : isFlippedAfterAction,
+    isFlippedYAfterAction,
     penalty,
     issues,
     vectorScore: Math.max(0, Math.min(100, 100 - penalty)),
@@ -669,14 +680,19 @@ export function computeDtfFinalScore({
  * Reflects mirror-off error, sublimation bleed tint, and early-peel tear visually.
  */
 export function drawDtfFullColorArtwork(ctx, designId, size = 512, opts = {}) {
-  const { mirrored = true, bleed = false, tear = false, nozzleStreaks = false } = opts;
+  const { mirrored = true, flippedY = false, bleed = false, tear = false, nozzleStreaks = false } = opts;
   ctx.save();
   ctx.clearRect(0, 0, size, size);
 
   if (!mirrored) {
-    // Mirroring forgotten -> printed reversed on garment!
+    // Mirroring forgotten -> printed reversed horizontally!
     ctx.translate(size, 0);
     ctx.scale(-1, 1);
+  }
+  if (flippedY) {
+    // Vertical flip -> printed upside-down!
+    ctx.translate(0, size);
+    ctx.scale(1, -1);
   }
 
   const pad = size * 0.12;
