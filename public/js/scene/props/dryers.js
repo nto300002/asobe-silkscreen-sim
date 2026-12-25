@@ -3,6 +3,7 @@
  * Extracted from scene.js to keep StudioScene modular.
  */
 import * as THREE from "three";
+import { createHeatGunHand } from "./sprayHand.js";
 
 export function createTShapedHairDryer({ withArm = false } = {}) {
   const group = new THREE.Group();
@@ -28,8 +29,6 @@ export function createTShapedHairDryer({ withArm = false } = {}) {
     roughness: 0.3,
     metalness: 0.35,
   });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65 });
-  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
 
   // Main horizontal barrel along X axis: -X is nozzle tip, +X is rounded back
   const barrelLen = 0.34;
@@ -135,22 +134,10 @@ export function createTShapedHairDryer({ withArm = false } = {}) {
   hangLoop.position.set(0.018, -0.3, 0);
   handleGroup.add(hangLoop);
 
-  // 3D Hand gripping the lower handle cleanly (leaving T-junction & switch clearly visible!)
-  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.11, 0.095), skinMat);
-  palm.position.set(0.012, -0.19, 0.008);
-  handleGroup.add(palm);
-
-  if (withArm) {
-    const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.2, 12), skinMat);
-    wrist.position.set(0.11, -0.26, 0.06);
-    wrist.rotation.set(0.25, 0.1, -Math.PI / 2.6);
-    handleGroup.add(wrist);
-
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.078, 0.46, 14), sleeveMat);
-    arm.position.set(0.35, -0.35, 0.14);
-    arm.rotation.set(0.25, 0.1, -Math.PI / 2.6);
-    handleGroup.add(arm);
-  }
+  // Anatomically sculpted 3D Hand & Forearm gripping the handle cleanly
+  const dryerHand = createHeatGunHand({ withSleeve: withArm });
+  dryerHand.position.set(0.0, -0.025, 0.0);
+  handleGroup.add(dryerHand);
 
   group.add(handleGroup);
 
@@ -275,15 +262,8 @@ export function createIndustrialHeatGun() {
   rockerSwitch.position.set(-0.04, -0.085, 0);
   handleGroup.add(rockerSwitch);
 
-  // 3D Hand & Forearm gripping the pistol handle
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.6 });
-  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.11, 0.082), skinMat);
-  palm.position.set(0.02, -0.16, 0);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.34, 12), sleeveMat);
-  arm.position.set(0.16, -0.22, 0.02);
-  arm.rotation.z = Math.PI / 2.25;
-  handleGroup.add(palm, arm);
+  // Anatomically sculpted 3D Hand & Forearm gripping the pistol handle (Bishop-frame lofted skin + 5 fingers)
+  handleGroup.add(createHeatGunHand({ withSleeve: true }));
   group.add(handleGroup);
 
   // 5) Hot-air shimmering orange-amber heat wave ribbons emerging from chrome nozzle (-X)

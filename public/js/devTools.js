@@ -22,8 +22,8 @@ export const DEV_STAGES = [
   { label: "4.UV露光", step: "exposure" },
   { label: "5-1.現像", step: "washout", sub: "rub" },
   { label: "5-2.版ドライヤー", step: "washout", sub: "dry" },
-  { label: "5-3.マスキング", step: "washout", sub: "mask" },
-  { label: "5-4.2回目露光", step: "washout", sub: "post_expose" },
+  { label: "5-3.2回目露光", step: "washout", sub: "post_expose" },
+  { label: "5-4.マスキング", step: "washout", sub: "mask" },
   { label: "6-1.トンボ合", step: "print", sub: "reg" },
   { label: "6-2.スプレー糊", step: "print", sub: "glue" },
   { label: "6-3.生地＆曲尺", step: "print", sub: "fabric" },
@@ -60,6 +60,7 @@ export function createDevTools(deps) {
     goToStep,
     showTitleOverlay,
     redrawScreenMeshClogOverlay,
+    syncPressPlateOrientation,
     redrawGarmentWithIssues,
     renderSqueegeeStageUI,
     updateToolSwitchBar,
@@ -170,7 +171,8 @@ export function createDevTools(deps) {
 
   function renderDevStageButtons(order) {
     if (!devStageBtns) return;
-    const stages = checkIsDtf(order) ? dtfStagesList : DEV_STAGES;
+    const isDtf = checkIsDtf(order);
+    const stages = isDtf ? dtfStagesList : DEV_STAGES;
     devStageBtns.innerHTML = "";
     stages.forEach((st) => {
       const b = document.createElement("button");
@@ -182,6 +184,14 @@ export function createDevTools(deps) {
       b.addEventListener("click", () => jumpToDevStage(st.step, st.sub || null));
       devStageBtns.appendChild(b);
     });
+    const clogBtn = document.getElementById("dev-trig-clog");
+    const bleedBtn = document.getElementById("dev-trig-bleed");
+    const fadedBtn = document.getElementById("dev-trig-faded");
+    const allBtn = document.getElementById("dev-trig-all");
+    if (clogBtn) clogBtn.textContent = isDtf ? "ノズル詰まり" : "版詰まり発生";
+    if (bleedBtn) bleedBtn.textContent = isDtf ? "白フチはみ出し" : "はみ出し発生";
+    if (fadedBtn) fadedBtn.textContent = isDtf ? "早剥離ミス" : "かすれ発生";
+    if (allBtn) allBtn.textContent = isDtf ? "全DTFトラブル" : "全トラブル同時";
   }
 
   function seedDevPrerequisites(order, targetStep, targetSub) {
@@ -308,7 +318,14 @@ export function createDevTools(deps) {
         game.squareX = -0.45;
         game.squareY = -0.35;
       }
+      if (sub === "reg") {
+        game.screenInverted180 = false;
+        game.designBidirectionalSymmetry = null;
+      } else {
+        game.screenInverted180 = true;
+      }
       studio.setScreenRegOffset(game.screenRegX, game.screenRegY);
+      syncPressPlateOrientation?.();
       studio.setGarmentOffset(game.garmentX, game.garmentY);
       studio.setGarmentOnPlaten(sub === "fabric" || sub === "ink" || sub === "squeegee" || sub === "dry");
       studio.resetPlatenTexture(sub === "reg" || sub === "glue" ? 0 : 100);
@@ -327,6 +344,13 @@ export function createDevTools(deps) {
         studio.setActiveInkColor(game.activeInkHex);
         game.printedCount = 0;
         resetSqueegeeGarmentState();
+      }
+      if (sub === "dry") {
+        game.activeInkHex = game.order.inkColor;
+        studio.setActiveInkColor(game.activeInkHex);
+        game.printIssues = { faded: false, clog: false, bleed: false };
+        studio.setScreenArmDown(false);
+        redrawGarmentWithIssues?.();
       }
       if (sub === "mass_production") {
         let lot = getSelectedDevLot();
@@ -436,6 +460,7 @@ export function createDevTools(deps) {
       populateDevOrderSelect("silkscreen", "order-coffee");
       const order = getSelectedDevOrder();
       renderDevStageButtons(order);
+      syncDevAppearanceControls();
       devBar?.classList.remove("hidden");
       dtfCtrl.cleanup();
       startOrder(order, false, getSelectedDevLot());
@@ -447,6 +472,7 @@ export function createDevTools(deps) {
       populateDevOrderSelect("dtf", "order-dtf-photo");
       const order = getSelectedDevOrder();
       renderDevStageButtons(order);
+      syncDevAppearanceControls();
       devBar?.classList.remove("hidden");
       cleanupActiveStage();
       game.lotSize = getSelectedDevLot();

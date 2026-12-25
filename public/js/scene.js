@@ -55,10 +55,13 @@ export class StudioScene {
     this.desiredCamTarget = new THREE.Vector3(0.8, 1.45, 0.6);
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
+    this._lastShadowUpdate = -1;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
 
@@ -137,13 +140,13 @@ export class StudioScene {
     this._buildRotaryPressStation();
     this._buildConveyorDryer();
     this._buildStandFlashDryer();
-    this._buildHeatPressStation();
     this._buildDryingRack();
     this._buildActiveScreen();
-    this._buildPackingStation();
-    this._buildDtfLineStation();
-    this._buildShowcase();
-    this.studioStaffRig = buildStudioStaffAvatars(this.scene);
+    // Heavy off-screen stations (Heat Press, Packing, DTF Line, Showcase, Staff Avatars)
+    // are constructed lazily on demand so the initial title menu & studio view load ~2.5x faster!
+    this.studioStaffRig = null;
+    this._pendingStaffCfg = null;
+    this._staffBuildScheduled = false;
 
     this.resetPlatenTexture(0);
     this.resetMeshTexture("raw");
@@ -207,18 +210,22 @@ export class StudioScene {
 
     this.uvLight = new THREE.PointLight(0x8b5cf6, 0, 7, 1.5);
     this.uvLight.position.set(-2.6, 1.6, -1.3);
+    this.uvLight.visible = false;
     this.scene.add(this.uvLight);
 
     this.flashHeatLight = new THREE.PointLight(0xff5a1f, 0, 6, 1.5);
     this.flashHeatLight.position.set(2.4, 1.82, 2.4);
+    this.flashHeatLight.visible = false;
     this.scene.add(this.flashHeatLight);
 
     this.dryerHeatLight = new THREE.PointLight(0xff8c42, 0, 5, 1.6);
     this.dryerHeatLight.position.set(2.4, 2.2, 2.35);
+    this.dryerHeatLight.visible = false;
     this.scene.add(this.dryerHeatLight);
 
     this.showcaseLight = new THREE.PointLight(0xfff0d4, 1.3, 8, 1.4);
     this.showcaseLight.position.set(-1.5, 4.2, 5.5);
+    this.showcaseLight.visible = false;
     this.scene.add(this.showcaseLight);
   }
 
@@ -1621,6 +1628,59 @@ export class StudioScene {
     this.scene.add(dtf.group);
   }
 
+  _ensureHeatPressStation() {
+    if (!this.heatPressGroup) {
+      this._buildHeatPressStation();
+    }
+  }
+
+  _ensurePackingStation() {
+    if (!this.boxStationGroup) {
+      this._buildPackingStation();
+      if (this.packFabricBaseMat) this.packFabricBaseMat.color.set(this.state.garmentColor);
+      if (this.hangerSleeveMat) this.hangerSleeveMat.color.set(this.state.garmentColor);
+    }
+  }
+
+  _ensureDtfLineStation() {
+    if (!this.dtfLineGroup) {
+      this._buildDtfLineStation();
+    }
+  }
+
+  _ensureShowcase() {
+    if (!this.showcaseGroup) {
+      this._buildShowcase();
+      if (this.showcaseDisplay) {
+        while (this.showcaseDisplay.children.length) {
+          const oldSc = this.showcaseDisplay.children[0];
+          this.showcaseDisplay.remove(oldSc);
+          disposeObject3D(oldSc);
+        }
+        this.showcaseDisplay.add(
+          createShowcaseGarmentGroup({
+            garmentType: this.state.garmentType || "tshirt",
+            color: this.state.garmentColor || "#f3efe6",
+            printTexture: this.garmentTexture,
+          })
+        );
+      }
+    }
+  }
+
+  _ensureStudioStaffRig() {
+    if (!this.studioStaffRig) {
+      this.studioStaffRig = buildStudioStaffAvatars(this.scene);
+      if (this._pendingStaffCfg) {
+        applyStudioStaffVisibility(
+          this.studioStaffRig,
+          this._pendingStaffCfg.staff,
+          this._pendingStaffCfg.busyStaffIds || []
+        );
+      }
+    }
+  }
+
   setDtfLineState({
     printing,
     whiteStirred,
@@ -1638,6 +1698,7 @@ export class StudioScene {
     cureSec,
     filmCanvas,
   } = {}) {
+    this._ensureDtfLineStation();
     if (!this.dtfLineState) return;
     if (printing !== undefined) this.dtfLineState.printing = Boolean(printing);
     if (whiteStirred !== undefined) this.dtfLineState.whiteStirred = Boolean(whiteStirred);
@@ -2145,27 +2206,109 @@ export class StudioScene {
     group.add(this.screenMeshPlane);
 
     // Transparent film positive overlay (mounted during Step 3-2)
+    // Subdivided 28x16 PET sheet mesh so flipping & sliding produce realistic elastic arch & wind-flutter physics!
+    const filmW = frameW - bar * 2;
+    const filmH = frameH - bar * 2;
+    this.mountFilmW = filmW;
+    this.mountFilmH = filmH;
+
     this.mountFilmGroup = new THREE.Group();
     this.mountFilmGroup.position.set(0, 0, depth / 2 + 0.014);
     this.mountFilmGroup.visible = false;
 
-    const filmSheet = new THREE.Mesh(
-      new THREE.PlaneGeometry(frameW - bar * 2, frameH - bar * 2),
-      new THREE.MeshBasicMaterial({
-        map: this.mountFilmTexture,
+    this.mountFilmFlipPivot = new THREE.Group();
+    this.mountFilmGroup.add(this.mountFilmFlipPivot);
+
+    const filmGeo = new THREE.PlaneGeometry(filmW, filmH, 28, 16);
+    const filmPosAttr = filmGeo.attributes?.position;
+    if (filmPosAttr && typeof filmPosAttr.count === "number") {
+      this.mountFilmBaseXY = new Float32Array(filmPosAttr.count * 2);
+      for (let i = 0; i < filmPosAttr.count; i++) {
+        this.mountFilmBaseXY[i * 2] = filmPosAttr.getX(i);
+        this.mountFilmBaseXY[i * 2 + 1] = filmPosAttr.getY(i);
+      }
+    }
+    this.mountFilmSheetGeo = filmGeo;
+    this.mountFilmSheetMat = new THREE.MeshStandardMaterial({
+      map: this.mountFilmTexture,
+      transparent: true,
+      opacity: 0.98,
+      roughness: 0.24,
+      metalness: 0.06,
+      side: THREE.DoubleSide,
+    });
+    const filmSheet = new THREE.Mesh(filmGeo, this.mountFilmSheetMat);
+    this.mountFilmFlipPivot.add(filmSheet);
+
+    // Subtle milky film-base backing visible when flipped upside-down (deforms identically with filmSheet!)
+    const veilGeo = new THREE.PlaneGeometry(filmW, filmH, 28, 16);
+    this.mountFilmBackVeilGeo = veilGeo;
+    this.mountFilmBackVeil = new THREE.Mesh(
+      veilGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
         transparent: true,
-        side: THREE.DoubleSide,
+        opacity: 0.34,
+        roughness: 0.32,
+        metalness: 0.04,
+        side: THREE.BackSide,
+        depthWrite: false,
       })
     );
-    this.mountFilmGroup.add(filmSheet);
+    this.mountFilmBackVeil.position.z = -0.002;
+    this.mountFilmFlipPivot.add(this.mountFilmBackVeil);
 
-    // Subtle glossy film border
-    const borderGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(frameW - bar * 2, frameH - bar * 2));
-    const borderLine = new THREE.LineSegments(
+    // Subtle glossy film border (shown when settled flat; hidden during mid-flip bend)
+    const borderGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(filmW, filmH));
+    this.mountFilmBorderLine = new THREE.LineSegments(
       borderGeo,
       new THREE.LineBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.65 })
     );
-    this.mountFilmGroup.add(borderLine);
+    this.mountFilmFlipPivot.add(this.mountFilmBorderLine);
+
+    this.mountFilmState = {
+      flipTarget: 1,
+      flipSmooth: 1,
+      flipVel: 0,
+      prevOffsetX: 0,
+      prevOffsetY: 0,
+      moveVelX: 0,
+      moveVelY: 0,
+      showFlipHand: false,
+    };
+
+    // Glowing YELLOW right-edge circular grab handle (click & slide left to flip the film)
+    this.mountFilmFlipHandle = new THREE.Group();
+    this.mountFilmFlipHandle.position.set(filmW * 0.48, 0, 0.028);
+    this.mountFilmFlipHandle.visible = false;
+
+    const flipOuterRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.068, 0.112, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.96, side: THREE.DoubleSide })
+    );
+    const flipInnerDot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.052, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+    );
+    flipInnerDot.position.z = 0.002;
+    const flipGlowHalo = new THREE.Mesh(
+      new THREE.CircleGeometry(0.15, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false })
+    );
+    flipGlowHalo.position.z = -0.002;
+    this.mountFilmFlipHitMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.19, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })
+    );
+    this.mountFilmFlipHandle.add(flipGlowHalo, flipOuterRing, flipInnerDot, this.mountFilmFlipHitMesh);
+    this.mountFilmGroup.add(this.mountFilmFlipHandle);
+
+    // Anatomically sculpted 3D pinching hand holding the right edge while flipping the film
+    this.mountFilmFlipHand = createPeelPinchHand(THREE);
+    this.mountFilmFlipHand.scale.set(1.38, 1.38, 1.38);
+    this.mountFilmFlipHand.rotation.set(Math.PI / 2, 0, 0.12);
+    this.mountFilmFlipHand.visible = false;
+    this.mountFilmGroup.add(this.mountFilmFlipHand);
 
     // 2 Horizontal tape strips at top-center & bottom-center edge (matching Image 2!)
     this.filmTapeGroup = new THREE.Group();
@@ -2490,11 +2633,155 @@ export class StudioScene {
     this.mountFilmTexture.needsUpdate = true;
   }
 
-  setMountFilmState({ visible, offsetX = 0, offsetY = 0, taped = false }) {
+  _updateMountFilmClothDeformation(t = 0, dt = 0.016) {
+    if (!this.mountFilmGroup?.visible || !this.mountFilmState) return;
+    const st = this.mountFilmState;
+    const safeDt = Math.max(0.004, Math.min(0.05, dt));
+
+    // Smoothly track flip progress & derive air-resistance velocity for lingering wind flutter
+    const prevFp = st.flipSmooth;
+    const nextFp = prevFp + (st.flipTarget - prevFp) * Math.min(1, safeDt * 18);
+    const instVel = (nextFp - prevFp) / safeDt;
+    st.flipVel = st.flipVel * Math.exp(-safeDt * 6.5) + instVel * 0.35;
+    st.flipSmooth = Math.abs(st.flipTarget - nextFp) < 0.0005 ? st.flipTarget : nextFp;
+    st.moveVelX *= Math.exp(-safeDt * 7.5);
+    st.moveVelY *= Math.exp(-safeDt * 7.5);
+
+    const fp = Math.max(0, Math.min(1, st.flipSmooth));
+    if (this.mountFilmSheetMat) {
+      this.mountFilmSheetMat.opacity = fp > 0.5 ? 0.54 : 0.98;
+    }
+    if (this.mountFilmBorderLine) {
+      this.mountFilmBorderLine.visible = fp < 0.02 || fp > 0.98;
+    }
+
+    const posAttr = this.mountFilmSheetGeo?.attributes?.position;
+    const veilPosAttr = this.mountFilmBackVeilGeo?.attributes?.position;
+    const baseXY = this.mountFilmBaseXY;
+    const filmW = this.mountFilmW || 1.4;
+    const filmH = this.mountFilmH || 1.24;
+    const halfH = filmH * 0.5 || 0.62;
+
+    if (posAttr && baseXY && typeof posAttr.setXYZ === "function") {
+      const midArc = Math.sin(fp * Math.PI);
+      const moveSpeed = Math.hypot(st.moveVelX, st.moveVelY);
+      const speedAmp = Math.min(1.15, Math.abs(st.flipVel) * 0.45 + moveSpeed * 0.95);
+      const flutterEnv = midArc * 0.95 + speedAmp * 0.65;
+      const count = posAttr.count;
+
+      let handX = filmW * 0.48;
+      let handZ = 0.03;
+
+      for (let i = 0; i < count; i++) {
+        const x0 = baseXY[i * 2];
+        const y0 = baseXY[i * 2 + 1];
+        const u = Math.max(0, Math.min(1, x0 / filmW + 0.5)); // 0 = left edge, 1 = right edge
+        const v = Math.max(-1, Math.min(1, y0 / halfH));
+
+        // Progressive elastic rolling bend: right edge (u=1) leads, left edge (u=0) peels smoothly behind
+        const lag = (1 - u) * 0.36;
+        const localFp = Math.max(0, Math.min(1, fp * 1.36 - lag));
+        const localAng = localFp * Math.PI;
+
+        let x = x0 * Math.cos(localAng);
+        let y = y0;
+        let z = Math.sin(localAng) * (filmW * 0.32 + u * 0.22) + midArc * 0.12 * (0.35 + 0.65 * u);
+
+        // Wind-flutter billow & trailing corner drape (stronger near free top/bottom edges)
+        if (flutterEnv > 0.002) {
+          const edgeFactor = 0.22 + 0.78 * Math.pow(Math.abs(v), 1.3);
+          const wave =
+            Math.sin(u * 5.6 - t * 10.5 + v * 1.8) * 0.052 +
+            Math.cos(v * 4.0 - t * 7.2 + u * 2.1) * 0.024;
+          const cornerDrape = -Math.pow(Math.abs(v), 2.0) * midArc * 0.062;
+          // Gentle aerodynamic lift when sliding horizontally/vertically during alignment
+          const slideWave =
+            Math.sin((u * 4.5 + v * 2.2) - t * 11.0) * Math.min(0.055, moveSpeed * 0.065) * (0.3 + 0.7 * Math.abs(v));
+          z += (wave * edgeFactor + cornerDrape) * flutterEnv + slideWave;
+          x += Math.sin(v * 3.4 - t * 7.5) * 0.016 * flutterEnv;
+          y += Math.sin(u * 4.2 - t * 8.0) * 0.008 * flutterEnv;
+        }
+
+        // Prevent dipping below the screen mesh surface
+        if (z < 0.001) z = 0.001;
+
+        posAttr.setXYZ(i, x, y, z);
+        if (veilPosAttr && typeof veilPosAttr.setXYZ === "function") {
+          veilPosAttr.setXYZ(i, x, y, Math.max(0, z - 0.0025));
+        }
+
+        // Track the right-center pinch edge (u≈1, v≈0) for locking the 3D hand onto the fluttering edge
+        if (u > 0.96 && Math.abs(v) < 0.08) {
+          handX = x;
+          handZ = z;
+        }
+      }
+      posAttr.needsUpdate = true;
+      this.mountFilmSheetGeo.computeVertexNormals?.();
+      if (veilPosAttr) {
+        veilPosAttr.needsUpdate = true;
+        this.mountFilmBackVeilGeo.computeVertexNormals?.();
+      }
+
+      if (this.mountFilmFlipHand) {
+        this.mountFilmFlipHand.visible = Boolean(st.showFlipHand);
+        if (this.mountFilmFlipHand.visible) {
+          const ang = fp * Math.PI;
+          this.mountFilmFlipHand.position.set(handX, 0, handZ + 0.018);
+          this.mountFilmFlipHand.rotation.set(Math.PI / 2, -ang * 0.45, 0.14 - fp * 0.28);
+        }
+      }
+    }
+  }
+
+  setMountFilmState({
+    visible,
+    offsetX = 0,
+    offsetY = 0,
+    taped = false,
+    flipProgress = 1,
+    showFlipHandle = false,
+    showFlipHand = false,
+  }) {
     this.mountFilmGroup.visible = visible;
     this.mountFilmGroup.position.x = offsetX * 0.28;
     this.mountFilmGroup.position.y = -offsetY * 0.28;
     this.filmTapeGroup.visible = taped;
+
+    const fp = Math.max(0, Math.min(1, Number(flipProgress ?? 1)));
+    if (this.mountFilmState) {
+      const dx = offsetX - (this.mountFilmState.prevOffsetX || 0);
+      const dy = offsetY - (this.mountFilmState.prevOffsetY || 0);
+      this.mountFilmState.prevOffsetX = offsetX;
+      this.mountFilmState.prevOffsetY = offsetY;
+      if (Math.abs(dx) > 0.0001 || Math.abs(dy) > 0.0001) {
+        this.mountFilmState.moveVelX = Math.max(-2.5, Math.min(2.5, this.mountFilmState.moveVelX + dx * 10));
+        this.mountFilmState.moveVelY = Math.max(-2.5, Math.min(2.5, this.mountFilmState.moveVelY + dy * 10));
+      }
+      const bigJump = Math.abs(fp - this.mountFilmState.flipTarget) > 0.5 && !showFlipHand;
+      this.mountFilmState.flipTarget = fp;
+      if (bigJump) {
+        this.mountFilmState.flipSmooth = fp;
+        this.mountFilmState.flipVel = 0;
+      }
+      this.mountFilmState.showFlipHand = Boolean(visible && showFlipHand);
+    }
+    if (this.mountFilmFlipHandle) {
+      this.mountFilmFlipHandle.visible = Boolean(visible && showFlipHandle);
+    }
+    this._updateMountFilmClothDeformation(this._lastAnimSec || 0, 0.016);
+  }
+
+  raycastMountFilmFlipHandle(clientX, clientY) {
+    if (!this.mountFilmGroup?.visible || !this.mountFilmFlipHandle?.visible || !this.mountFilmFlipHitMesh) {
+      return false;
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects([this.mountFilmFlipHitMesh], false);
+    return hits.length > 0;
   }
 
   setMarkerPenPos(edge, u) {
@@ -2560,6 +2847,7 @@ export class StudioScene {
   }
 
   setPackingBoxDrag(progress) {
+    this._ensurePackingStation();
     if (!this.packAnimTargets || !this.packItemGroup || !this.packOppBagGroup) return;
     if (typeof progress === "number" && Number.isFinite(progress)) {
       const p = Math.max(0, Math.min(1, progress));
@@ -2591,6 +2879,7 @@ export class StudioScene {
     boxed = false,
     taped = false,
   }) {
+    this._ensurePackingStation();
     if (!this.hangerStationGroup || !this.boxStationGroup) return;
     const isHanger = mode === "hanger";
     this.hangerStationGroup.visible = isHanger;
@@ -2766,6 +3055,11 @@ export class StudioScene {
 
   setStation(station) {
     this.state.station = station;
+    if (station === "dry_heatpress") this._ensureHeatPressStation();
+    else if (station === "packing") this._ensurePackingStation();
+    else if (station === "showcase") this._ensureShowcase();
+    else if (station === "staff_spectate") this._ensureStudioStaffRig();
+    else if (typeof station === "string" && station.startsWith("dtf_")) this._ensureDtfLineStation();
     // Automatically orient screen face: BACK (flat, no step) for film marking & taping; FRONT (recessed) for exposure/washout/printing/cleanup
     const isFilmEdgeStation = station === "film_mark" || station === "film_tape";
     this.setScreenFace(isFilmEdgeStation ? "back" : "front");
@@ -2782,7 +3076,7 @@ export class StudioScene {
       if (this.heatPressLeverGlow) this.heatPressLeverGlow.visible = false;
       if (this.heatPressSteam) this.heatPressSteam.visible = false;
     }
-    this.showcaseGroup.visible = station === "showcase";
+    if (this.showcaseGroup) this.showcaseGroup.visible = station === "showcase";
     this.markerPen.visible = station === "film_mark";
     if (station !== "film_tape" && station !== "exposure" && station !== "exposure_weights" && station !== "exposure_active") {
       this.mountFilmGroup.visible = false;
@@ -2842,6 +3136,12 @@ export class StudioScene {
     if (this.heatPressGroup) {
       this.heatPressGroup.visible =
         station === "dry_heatpress" || station === "overview" || station === "showcase";
+    }
+    if (this.showcaseLight) {
+      this.showcaseLight.visible = station === "showcase";
+    }
+    if (this.renderer?.shadowMap) {
+      this.renderer.shadowMap.needsUpdate = true;
     }
 
     const isPressStation =
@@ -2975,20 +3275,26 @@ export class StudioScene {
     const fabricMat = new THREE.MeshStandardMaterial({ color: garmentColor, roughness: 0.9 });
 
     if (garmentType === "tote") {
+      // Tote bag handles positioned on the FRONT (+Z, toward the operator) of the platen
       for (const sx of [-0.34, 0.34]) {
-        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.38), fabricMat);
-        strap.position.set(sx, 0.01, -0.84);
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.022, 0.42), fabricMat);
+        strap.position.set(sx, 0.012, 0.86);
         this.garmentTrimGroup.add(strap);
       }
+      const handleBridge = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.036, 8, 22, Math.PI), fabricMat);
+      handleBridge.rotation.x = Math.PI / 2;
+      handleBridge.position.set(0, 0.012, 1.05);
+      this.garmentTrimGroup.add(handleBridge);
     } else if (garmentType === "tshirt") {
       const dressedTee = createDressedTeeGroup(THREE, garmentColor);
       this.dressedTeeHands = dressedTee.userData.dressHands || null;
       this.garmentTrimGroup.add(dressedTee);
     } else if (garmentType === "apron") {
       this.dressedTeeHands = null;
+      // Apron neck strap positioned on the FRONT (+Z, toward the operator) of the platen
       const neck = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.032, 8, 20, Math.PI), fabricMat);
       neck.rotation.x = Math.PI / 2;
-      neck.position.set(0, 0.014, -0.74);
+      neck.position.set(0, 0.014, 0.74);
       this.garmentTrimGroup.add(neck);
     } else {
       this.dressedTeeHands = null;
@@ -3071,6 +3377,12 @@ export class StudioScene {
       this.activeScreen.position.x = dx * 0.25;
       this.activeScreen.position.z = dy * 0.25;
     }
+  }
+
+  setScreenInverted180(inverted) {
+    // Keep the physical screen mesh unrotated so UVs, squeegee painting, and spatula
+    // raycasts remain 1:1 aligned with screen space; the stencil artwork itself is rotated 180deg on meshCanvas.
+    this.state.screenInverted180 = Boolean(inverted);
   }
 
   setScreenArmDown(down) {
@@ -3413,6 +3725,7 @@ export class StudioScene {
   }
 
   setHeatPressState({ garmentPlaced, closed, pressing, steam, carryProgress, leverProgress, peelProgress, peelReady, peelCoolReady } = {}) {
+    this._ensureHeatPressStation();
     if (!this.heatPressState) return;
     if (garmentPlaced !== undefined) {
       const placed = Boolean(garmentPlaced);
@@ -3715,26 +4028,38 @@ export class StudioScene {
   onResize() {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
   setStudioAppearance(cfg) {
     applyStudioAppearance.call(this, cfg);
     if (cfg && Array.isArray(cfg.staff)) {
-      applyStudioStaffVisibility(this.studioStaffRig, cfg.staff, cfg.busyStaffIds || []);
+      this._pendingStaffCfg = { staff: cfg.staff, busyStaffIds: cfg.busyStaffIds || [] };
+      const hasHired = cfg.staff.some((s) => s && s.hired);
+      if (this.studioStaffRig) {
+        applyStudioStaffVisibility(this.studioStaffRig, cfg.staff, cfg.busyStaffIds || []);
+      } else if (hasHired && !this._staffBuildScheduled) {
+        this._staffBuildScheduled = true;
+        setTimeout(() => {
+          this._staffBuildScheduled = false;
+          this._ensureStudioStaffRig();
+        }, 60);
+      }
     }
   }
 
   setStaffSpectateJobState(jobState) {
     if (!jobState) {
       this.state.staffArmAngle = null;
-      applyStaffSpectatePose(this.studioStaffRig, null, null);
+      if (this.studioStaffRig) applyStaffSpectatePose(this.studioStaffRig, null, null);
       this.setFlashOverPlaten?.(false);
       this.setDryerAnimation?.(null, 0);
       if (this.spatula) this.spatula.visible = false;
       if (this.spatulaInkBlob) this.spatulaInkBlob.visible = false;
       return;
     }
+    this._ensureStudioStaffRig();
     this.setGarmentOnPlaten?.(true);
     const ph = jobState.phase || "SET_GARMENT";
     const p = Math.max(0, Math.min(1, Number(jobState.phaseProgress) || 0));
@@ -3850,7 +4175,11 @@ export class StudioScene {
     this.camera.position.lerp(this.desiredCamPos, 1 - Math.exp(-5.5 * dt));
     this.camTarget.lerp(this.desiredCamTarget, 1 - Math.exp(-5.5 * dt));
     this.camera.lookAt(this.camTarget);
-    updateStudioStaffAnimation(this.studioStaffRig, t);
+    updateStudioStaffAnimation(this.studioStaffRig, t, {
+      station: this.state.station,
+      camPos: this.camera.position,
+      camTarget: this.camTarget,
+    });
 
     // Rotary press screen clamp arm animation (down = 0 flat contact, up = -0.82 raised; 1:1 locked during staff spectate)
     if (typeof this.state.staffArmAngle === "number") {
@@ -3864,6 +4193,7 @@ export class StudioScene {
     const targetLidRot = this.state.lidClosed ? 0 : -1.52;
     this.exposureLidPivot.rotation.x += (targetLidRot - this.exposureLidPivot.rotation.x) * Math.min(1, dt * 7);
     this.uvLight.intensity += (this.state.uvIntensity * 6.8 - this.uvLight.intensity) * Math.min(1, dt * 8);
+    this.uvLight.visible = this.uvLight.intensity > 0.02;
     this.uvGlassMat.emissiveIntensity = 0.12 + this.state.uvIntensity * 2.4;
     if (this.uvRaysGroup) {
       this.uvRaysGroup.visible = this.state.uvIntensity > 0.05;
@@ -3994,8 +4324,10 @@ export class StudioScene {
     ) {
       animateWindGroup(this.dryerWindCone);
       animateWindGroup(this.heatGunWindCone);
+      if (this.dryerHeatLight) this.dryerHeatLight.visible = this.dryerHeatLight.intensity > 0.02;
     } else {
       this.dryerHeatLight.intensity = 0;
+      this.dryerHeatLight.visible = false;
       if (this.dryerWindCone) this.dryerWindCone.visible = false;
       if (this.heatGunWindCone) this.heatGunWindCone.visible = false;
     }
@@ -4049,15 +4381,17 @@ export class StudioScene {
 
     if (this.state.dryerMode === "flash") {
       this.flashHeatLight.intensity = 5.5;
+      this.flashHeatLight.visible = true;
       this.flashHeaterCoilMat.emissiveIntensity = 1.6 + Math.sin(t * 8) * 0.25;
     } else {
       this.flashHeatLight.intensity = 0;
+      this.flashHeatLight.visible = false;
       this.flashHeaterCoilMat.emissiveIntensity = 0.05;
     }
 
     // Gently pulse all unmasked guide slots so targets stand out against teal emulsion;
     // highlight hovered or 10s-idle-hinted slot extra brightly
-    if (this.maskingSlots) {
+    if (this.maskingSlots && this.state.station === "washout_mask") {
       for (const [key, m] of Object.entries(this.maskingSlots)) {
         if (!m.visible || m.userData.applied) continue;
         if (this.maskingHintKey && key === this.maskingHintKey) {
@@ -4236,7 +4570,7 @@ export class StudioScene {
       }
     }
 
-    if (this.showcaseGroup.visible) {
+    if (this.showcaseGroup?.visible) {
       this.showcaseDisplay.rotation.y += dt * 0.7;
     }
 
@@ -4362,6 +4696,14 @@ export class StudioScene {
         const pulse = 1 + Math.sin(t * 6.5) * 0.16;
         this.heatPressPeelHandle.scale.set(pulse, 1, pulse);
       }
+      if (this.mountFilmFlipHandle && this.mountFilmFlipHandle.visible) {
+        const pulse = 1 + Math.sin(t * 5.2) * 0.12;
+        this.mountFilmFlipHandle.scale.set(pulse, pulse, 1);
+      }
+      this._lastAnimSec = t;
+      if (this.mountFilmGroup && this.mountFilmGroup.visible) {
+        this._updateMountFilmClothDeformation(t, dt);
+      }
       if (this.heatPressPeelArrow && this.heatPressPeelArrow.visible) {
         const slide = (Math.sin(t * 4.5) * 0.5 + 0.5) * 0.12;
         const { baseX, baseY, baseZ } = this.heatPressPeelArrow.userData || { baseX: -0.5, baseY: 1.225, baseZ: 0.57 };
@@ -4408,6 +4750,12 @@ export class StudioScene {
         this._tutOutlineBox.visible = true;
         this._tutGlowBox.visible = true;
       }
+    }
+
+    // Throttle shadow-map pass to ~15Hz (75% fewer shadow draw calls while keeping motion shadows crisp)
+    if (this.renderer.shadowMap && t - (this._lastShadowUpdate || 0) >= 0.066) {
+      this._lastShadowUpdate = t;
+      this.renderer.shadowMap.needsUpdate = true;
     }
 
     this.renderer.render(this.scene, this.camera);

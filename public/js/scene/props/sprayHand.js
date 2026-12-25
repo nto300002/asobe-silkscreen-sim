@@ -1112,3 +1112,165 @@ export function createHeatPressCarryHands() {
   return grp;
 }
 
+/**
+ * 5) Anatomically Sculpted Right Hand & Forearm gripping an Industrial Heat Gun / Hair Dryer pistol handle.
+ * Built in handleGroup local space (handle shaft x:[-0.036, 0.036], y:[-0.29, 0], z:[-0.027, 0.027],
+ * rocker switch on -X front face at y ≈ -0.085) using continuous Bishop-frame superellipse lofting,
+ * warm subsurface skin shader, 5 articulated fingers with knuckle bulges & oval fingernails, and cuffed sleeve.
+ */
+export function createHeatGunHand({ withSleeve = true } = {}) {
+  const handGroup = new THREE.Group();
+  const mats = createSharedHandMaterials();
+  const { skinMat, skinShadowMat, nailMat } = mats;
+
+  // 1) Continuous Bishop-frame lofted Palm -> Anatomical Wrist -> Forearm -> Rolled Cuff Sleeve
+  const spinePts = [
+    [0.034, -0.145, 0.012],
+    [0.068, -0.155, 0.022],
+    [0.125, -0.182, 0.036],
+    [0.245, -0.228, 0.062],
+    [0.440, -0.295, 0.098],
+  ];
+  const frames = computeBishopFrames(spinePts, 52, [0, 1, 0]);
+
+  const armSkin = createLoftedTubeMesh(
+    frames,
+    (s, t) => {
+      // Smooth palm-to-wrist-to-forearm radius profile using superellipse cross-sections
+      const palmWeight = 1 - smoothstep(0.06, 0.30, t);
+      const wristDip = Math.exp(-Math.pow((t - 0.33) / 0.10, 2));
+      const ulnaBump = 0.004 * Math.exp(-Math.pow((t - 0.31) / 0.045, 2));
+      const forearmSwell = smoothstep(0.36, 0.85, t);
+      const capTaper = s < 0.06 ? 0.72 + 0.28 * Math.sin((s / 0.06) * (Math.PI / 2)) : 1.0;
+
+      const rN = (lerp(0.056, 0.044, smoothstep(0.0, 0.34, t)) - 0.007 * wristDip + 0.014 * forearmSwell) * capTaper;
+      const rB = (lerp(0.032, 0.036, smoothstep(0.0, 0.34, t)) - 0.005 * wristDip + 0.012 * forearmSwell) * capTaper;
+      const p = lerp(2.05, 2.55, palmWeight);
+
+      return {
+        rN,
+        rB,
+        p,
+        mod: (theta, ca, sa) => {
+          // Dorsal metacarpal tendon contour + subtle ulnar styloid bone hint
+          const dorsal = Math.max(0, sa);
+          const tendon = palmWeight * 0.0022 * Math.sin(theta * 4) * dorsal;
+          const bone = ulnaBump * Math.max(0, -ca);
+          return { dN: bone, dB: tendon, scale: 1 };
+        },
+      };
+    },
+    skinMat,
+    {
+      tStart: 0.0,
+      tEnd: withSleeve ? 0.56 : 0.44,
+      lengthSegs: 30,
+      radialSegs: 22,
+      uvScale: 1.5,
+      capStart: true,
+      capEnd: !withSleeve,
+    }
+  );
+  handGroup.add(armSkin);
+
+  if (withSleeve) {
+    handGroup.add(
+      createContinuousSleeveGroup(frames, mats, {
+        tStart: 0.42,
+        tEnd: 1.0,
+        cuffRN: 0.050,
+        cuffRB: 0.045,
+        endRN: 0.072,
+        endRB: 0.064,
+        withButton: true,
+        buttonTheta: 0.4,
+      })
+    );
+  }
+
+  // Sculpted thenar (thumb base) & hypothenar (heel of palm) organic muscle pads
+  const thenarPad = new THREE.Mesh(new THREE.SphereGeometry(0.038, 16, 14), skinShadowMat);
+  thenarPad.scale.set(0.92, 1.15, 0.78);
+  thenarPad.position.set(0.042, -0.104, 0.034);
+  handGroup.add(thenarPad);
+
+  const hypothenarPad = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 12), skinShadowMat);
+  hypothenarPad.scale.set(0.88, 1.25, 0.80);
+  hypothenarPad.position.set(0.048, -0.190, 0.022);
+  handGroup.add(hypothenarPad);
+
+  // 2) Broad sculpted Thumb wrapping naturally across the upper +Z (camera-facing) side of the grip
+  const thumbMesh = createLoftedFinger(
+    [
+      [0.046, -0.100, 0.032],
+      [0.018, -0.076, 0.043],
+      [-0.016, -0.064, 0.042],
+      [-0.042, -0.068, 0.030],
+    ],
+    [0.019, 0.0168, 0.015, 0.0132],
+    skinMat,
+    nailMat,
+    { knuckleTs: [0.46], nailUpHint: [0, 0.35, 1] }
+  );
+  handGroup.add(thumbMesh);
+
+  // 3) Index Finger resting naturally on the front black rocker switch (x ≈ -0.045, y ≈ -0.088)
+  const indexMesh = createLoftedFinger(
+    [
+      [0.040, -0.094, -0.018],
+      [0.008, -0.090, -0.042],
+      [-0.030, -0.088, -0.034],
+      [-0.052, -0.088, -0.006],
+      [-0.048, -0.090, 0.016],
+    ],
+    [0.0155, 0.0142, 0.013, 0.0118, 0.0108],
+    skinMat,
+    nailMat,
+    { nailUpHint: [-0.85, 0.25, 0.45] }
+  );
+  handGroup.add(indexMesh);
+
+  // 4) Middle, Ring, and Pinky fingers wrapping tightly around the pistol grip shaft
+  const wrapFingers = [
+    {
+      pts: [
+        [0.044, -0.130, -0.019],
+        [0.010, -0.132, -0.043],
+        [-0.032, -0.134, -0.035],
+        [-0.048, -0.135, -0.005],
+        [-0.041, -0.135, 0.026],
+      ],
+      rads: [0.0158, 0.0145, 0.0132, 0.012, 0.011],
+    },
+    {
+      pts: [
+        [0.043, -0.165, -0.018],
+        [0.009, -0.167, -0.041],
+        [-0.032, -0.169, -0.034],
+        [-0.047, -0.170, -0.005],
+        [-0.040, -0.170, 0.024],
+      ],
+      rads: [0.0148, 0.0136, 0.0124, 0.0114, 0.0104],
+    },
+    {
+      pts: [
+        [0.041, -0.198, -0.016],
+        [0.008, -0.200, -0.038],
+        [-0.030, -0.202, -0.031],
+        [-0.044, -0.203, -0.004],
+        [-0.038, -0.203, 0.020],
+      ],
+      rads: [0.0132, 0.0122, 0.0112, 0.0102, 0.0094],
+    },
+  ];
+  for (const wf of wrapFingers) {
+    handGroup.add(
+      createLoftedFinger(wf.pts, wf.rads, skinMat, nailMat, {
+        nailUpHint: [-0.85, 0.1, 0.52],
+      })
+    );
+  }
+
+  return handGroup;
+}
+

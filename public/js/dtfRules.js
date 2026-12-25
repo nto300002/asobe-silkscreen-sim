@@ -353,6 +353,143 @@ export function detectHorizontalSymmetryFromRgba(
 }
 
 /**
+ * Pixel-based vertical (top-bottom) symmetry detector with global + local block verification.
+ */
+export function detectVerticalSymmetryFromRgba(
+  rgba,
+  width,
+  height,
+  { globalThreshold = 0.94, blockThreshold = 0.84, maxShiftPx = 2, blockGrid = 8 } = {}
+) {
+  if (!rgba || width < 4 || height < 4) {
+    return { isSymmetric: false, globalSimilarity: 0, minBlockSimilarity: 0, bestShift: 0 };
+  }
+
+  let bestGlobalSim = 0;
+  let bestMinBlockSim = 0;
+  let bestShift = 0;
+
+  const blockW = Math.max(1, Math.floor(width / blockGrid));
+  const blockH = Math.max(1, Math.floor(height / blockGrid));
+
+  for (let shift = -maxShiftPx; shift <= maxShiftPx; shift++) {
+    let totalDiff = 0;
+    let totalCount = 0;
+    const blockDiffs = new Float64Array(blockGrid * blockGrid);
+    const blockCounts = new Uint32Array(blockGrid * blockGrid);
+
+    for (let y = 0; y < height; y++) {
+      const my = height - 1 - y + shift;
+      if (my < 0 || my >= height) continue;
+      const by = Math.min(blockGrid - 1, Math.floor(y / blockH));
+      for (let x = 0; x < width; x++) {
+        const i1 = (y * width + x) * 4;
+        const i2 = (my * width + x) * 4;
+        const diff =
+          (Math.abs(rgba[i1] - rgba[i2]) +
+            Math.abs(rgba[i1 + 1] - rgba[i2 + 1]) +
+            Math.abs(rgba[i1 + 2] - rgba[i2 + 2]) +
+            Math.abs(rgba[i1 + 3] - rgba[i2 + 3])) /
+          (4 * 255);
+
+        totalDiff += diff;
+        totalCount += 1;
+
+        const bx = Math.min(blockGrid - 1, Math.floor(x / blockW));
+        const bIdx = by * blockGrid + bx;
+        blockDiffs[bIdx] += diff;
+        blockCounts[bIdx] += 1;
+      }
+    }
+
+    const globalSim = totalCount > 0 ? 1 - totalDiff / totalCount : 0;
+    let minBlockSim = 1;
+    for (let b = 0; b < blockDiffs.length; b++) {
+      if (blockCounts[b] > 0) {
+        const sim = 1 - blockDiffs[b] / blockCounts[b];
+        if (sim < minBlockSim) minBlockSim = sim;
+      }
+    }
+
+    if (globalSim > bestGlobalSim) {
+      bestGlobalSim = globalSim;
+      bestMinBlockSim = minBlockSim;
+      bestShift = shift;
+    }
+  }
+
+  return {
+    isSymmetric: bestGlobalSim >= globalThreshold && bestMinBlockSim >= blockThreshold,
+    globalSimilarity: Math.round(bestGlobalSim * 1000) / 1000,
+    minBlockSimilarity: Math.round(bestMinBlockSim * 1000) / 1000,
+    bestShift,
+  };
+}
+
+/**
+ * Checks BOTH horizontal (left-right) AND vertical (top-bottom) symmetry on an RGBA buffer.
+ * If both are symmetric, a 180-degree orientation mismatch on the screen is visually identical
+ * and is exempt from orientation score penalty.
+ */
+export function detectBidirectionalSymmetryFromRgba(rgba, width, height, opts = {}) {
+  const h = detectHorizontalSymmetryFromRgba(rgba, width, height, opts);
+  const v = detectVerticalSymmetryFromRgba(rgba, width, height, opts);
+  return {
+    isHorizontalSymmetric: h.isSymmetric,
+    isVerticalSymmetric: v.isSymmetric,
+    isBothSymmetric: Boolean(h.isSymmetric && v.isSymmetric),
+    horizontal: h,
+    vertical: v,
+  };
+}
+
+export function detectCanvasBidirectionalSymmetry(sourceCanvas) {
+  if (typeof document === "undefined" || !sourceCanvas) {
+    return { isHorizontalSymmetric: false, isVerticalSymmetric: false, isBothSymmetric: false };
+  }
+  const sz = 64;
+  const tmp = document.createElement("canvas");
+  tmp.width = sz;
+  tmp.height = sz;
+  const tctx = tmp.getContext?.("2d");
+  if (!tctx || typeof tctx.getImageData !== "function") {
+    return { isHorizontalSymmetric: false, isVerticalSymmetric: false, isBothSymmetric: false };
+  }
+  tctx.clearRect(0, 0, sz, sz);
+  tctx.drawImage(sourceCanvas, 0, 0, sz, sz);
+  const { data } = tctx.getImageData(0, 0, sz, sz);
+  return detectBidirectionalSymmetryFromRgba(data, sz, sz);
+}
+
+/**
+ * Evaluates STEP 6-1 Screen Registration Score (Alignment + 180-degree Upside-Down Orientation).
+ * On a rotary press, mounting the screen upside-down (isInverted180 === true) is correct.
+ * If the design is symmetric both horizontally AND vertically (isBothSymmetric === true),
+ * orientation mismatch is NOT penalized.
+ */
+export function evaluateScreenRegScore({
+  errXmm = 0,
+  errYmm = 0,
+  isInverted180 = true,
+  isBothSymmetric = false,
+} = {}) {
+  const alignScore = Math.max(40, Math.min(100, 100 - Math.round(errXmm) * 4 - Math.round(errYmm) * 2));
+  const inverted = Boolean(isInverted180);
+  const symmetric = Boolean(isBothSymmetric);
+  const orientationOk = inverted || symmetric;
+  const symmetryExempt = !inverted && symmetric;
+  const orientationPenalty = orientationOk ? 0 : 35;
+  const totalScore = Math.max(25, Math.min(100, alignScore - orientationPenalty));
+  return {
+    totalScore,
+    alignScore,
+    orientationOk,
+    orientationPenalty,
+    symmetryExempt,
+  };
+}
+
+/**
  * Browser Canvas wrapper for 1ms horizontal symmetry detection (downscales to 64x64).
  */
 export function detectCanvasHorizontalSymmetry(sourceCanvas) {

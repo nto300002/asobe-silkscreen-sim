@@ -22,6 +22,16 @@ export function createBottomProgressGauge(rootEl) {
   let targetEl = null;
   let subEl = null;
   let mounted = false;
+  let idleTimer = null;
+  let lastValue = null;
+  let lastLabel = null;
+
+  function clearIdleTimer() {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  }
 
   function ensureMounted() {
     if (mounted || !rootEl) return;
@@ -53,12 +63,15 @@ export function createBottomProgressGauge(rootEl) {
     subtext = "",
     gradient = "linear-gradient(90deg, #38bdf8, #4ade80)",
     valueColor = null,
+    idleFadeMs = 0,
   } = {}) {
     if (!rootEl) return;
     ensureMounted();
     const safeMax = max > 0 ? max : 100;
     const pct = Math.max(0, Math.min(100, (value / safeMax) * 100));
     const reached = target !== null ? value >= target : pct >= 100;
+    const wasHidden = rootEl.classList.contains("hidden");
+    const changed = wasHidden || value !== lastValue || label !== lastLabel;
 
     if (labelEl) labelEl.textContent = label;
     if (valueEl) {
@@ -86,10 +99,32 @@ export function createBottomProgressGauge(rootEl) {
       }
     }
     rootEl.classList.remove("hidden");
+
+    if (idleFadeMs > 0) {
+      if (changed) {
+        lastValue = value;
+        lastLabel = label;
+        rootEl.classList.remove("is-idle-faded");
+        clearIdleTimer();
+        idleTimer = setTimeout(() => {
+          idleTimer = null;
+          rootEl?.classList.add("is-idle-faded");
+        }, idleFadeMs);
+      }
+    } else {
+      clearIdleTimer();
+      rootEl.classList.remove("is-idle-faded");
+      lastValue = value;
+      lastLabel = label;
+    }
   }
 
   function hide() {
     if (!rootEl) return;
+    clearIdleTimer();
+    lastValue = null;
+    lastLabel = null;
+    rootEl.classList.remove("is-idle-faded");
     rootEl.classList.add("hidden");
   }
 

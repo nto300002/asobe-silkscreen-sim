@@ -73,6 +73,7 @@ import {
 import { createStudioManagerModal, showLegendGoalCelebration } from "./components/studioManagerModal.js";
 import { createStaffMonitorController } from "./components/staffMonitorBar.js";
 import { createActiveStaffJob, delegateLotToStaffLine, getBusyStaffMap } from "./staffJobs.js";
+import { detectCanvasBidirectionalSymmetry, evaluateScreenRegScore } from "./dtfRules.js";
 
 const STEPS = ["quote", "vector", "emulsion", "exposure", "washout", "print", "cleanup", "result"];
 
@@ -86,6 +87,9 @@ const canvasHint = document.getElementById("canvas-hint");
 const flipSquareGroup = document.getElementById("flip-square-group");
 const btnFlipSquareX = document.getElementById("btn-flip-square-x");
 const btnFlipSquareY = document.getElementById("btn-flip-square-y");
+const regFlipPanel = document.getElementById("reg-flip-panel");
+const regSideOrientVal = document.getElementById("reg-side-orient-val");
+const btnRegSideFlip = document.getElementById("btn-reg-side-flip");
 const stirArrowOverlay = document.getElementById("stir-arrow-overlay");
 const stirOverlayLabel = document.getElementById("stir-overlay-label");
 const toolSwitchBar = document.getElementById("tool-switch-bar");
@@ -170,6 +174,19 @@ const authState = {
 };
 
 const REPUTATION_STORAGE_KEY = "silkscreen_studio_reputation_v1";
+const REPUTATION_MAX = 1000;
+const REPUTATION_TIERS = [
+  { level: 1, min: 0, next: 50, name: "見習い工房" },
+  { level: 2, min: 50, next: 120, name: "駆け出し工房" },
+  { level: 3, min: 120, next: 210, name: "街の印刷工房" },
+  { level: 4, min: 210, next: 320, name: "評判の街工房" },
+  { level: 5, min: 320, next: 450, name: "信頼の職人工房" },
+  { level: 6, min: 450, next: 600, name: "実力派スタジオ" },
+  { level: 7, min: 600, next: 750, name: "名匠プリント工房" },
+  { level: 8, min: 750, next: 880, name: "全国区の工房" },
+  { level: 9, min: 880, next: 1000, name: "至高のクラフト工房" },
+  { level: 10, min: 1000, next: 1000, name: "伝説の名門工房" },
+];
 
 function getReputationStorageKey() {
   if (authState.authenticated && authState.user?.id) {
@@ -178,11 +195,15 @@ function getReputationStorageKey() {
   return `${REPUTATION_STORAGE_KEY}:guest`;
 }
 
+function clampReputation(val) {
+  return Math.max(0, Math.min(REPUTATION_MAX, Math.round(Number(val) || 0)));
+}
+
 function loadStudioReputation() {
   if (authState.authenticated && authState.user) {
     const serverRep = authState.user.preferences?.reputation;
     if (typeof serverRep === "number" && Number.isFinite(serverRep)) {
-      return Math.max(0, Math.min(100, Math.round(serverRep)));
+      return clampReputation(serverRep);
     }
   }
   try {
@@ -190,14 +211,14 @@ function loadStudioReputation() {
     const rawStr = localStorage.getItem(scopedKey);
     if (rawStr !== null) {
       const raw = Number(rawStr);
-      if (Number.isFinite(raw)) return Math.max(0, Math.min(100, Math.round(raw)));
+      if (Number.isFinite(raw)) return clampReputation(raw);
     }
     // One-time fallback for guest from legacy unscoped key
     if (!authState.authenticated) {
       const legacyStr = localStorage.getItem(REPUTATION_STORAGE_KEY);
       if (legacyStr !== null) {
         const legacy = Number(legacyStr);
-        if (Number.isFinite(legacy)) return Math.max(0, Math.min(100, Math.round(legacy)));
+        if (Number.isFinite(legacy)) return clampReputation(legacy);
       }
     }
   } catch {
@@ -207,7 +228,7 @@ function loadStudioReputation() {
 }
 
 function saveStudioReputation(val, syncRemote = true) {
-  const clamped = Math.max(0, Math.min(100, Math.round(val)));
+  const clamped = clampReputation(val);
   try {
     localStorage.setItem(getReputationStorageKey(), String(clamped));
   } catch {
@@ -222,20 +243,54 @@ function saveStudioReputation(val, syncRemote = true) {
   return clamped;
 }
 
+function getReputationTierInfo(rep) {
+  const clamped = clampReputation(rep);
+  let tier = REPUTATION_TIERS[0];
+  for (let i = REPUTATION_TIERS.length - 1; i >= 0; i--) {
+    if (clamped >= REPUTATION_TIERS[i].min) {
+      tier = REPUTATION_TIERS[i];
+      break;
+    }
+  }
+  const isMax = tier.level >= REPUTATION_TIERS[REPUTATION_TIERS.length - 1].level;
+  const span = Math.max(1, tier.next - tier.min);
+  const inTier = isMax ? span : clamped - tier.min;
+  const pct = isMax ? 100 : Math.max(0, Math.min(100, Math.round((inTier / span) * 100)));
+  const nextTier = isMax ? null : REPUTATION_TIERS[tier.level];
+  return {
+    rep: clamped,
+    max: REPUTATION_MAX,
+    level: tier.level,
+    name: tier.name,
+    label: `Lv.${tier.level} ${tier.name}`,
+    min: tier.min,
+    next: tier.next,
+    remaining: isMax ? 0 : Math.max(0, tier.next - clamped),
+    pct,
+    isMax,
+    nextTierName: nextTier ? nextTier.name : null,
+  };
+}
+
 function getReputationRank(rep) {
-  if (rep >= 85) return "伝説の名門工房";
-  if (rep >= 70) return "信頼の職人工房";
-  if (rep >= 50) return "街の印刷工房";
-  if (rep >= 30) return "駆け出し工房";
-  return "見習い工房";
+  return getReputationTierInfo(rep).label;
 }
 
 function renderReputationUI() {
-  const rep = loadStudioReputation();
-  const rank = getReputationRank(rep);
-  if (titleRepRank) titleRepRank.textContent = rank;
-  if (titleRepVal) titleRepVal.textContent = `${rep} / 100`;
-  if (titleRepFill) titleRepFill.style.width = `${rep}%`;
+  const info = getReputationTierInfo(loadStudioReputation());
+  if (titleRepRank) titleRepRank.textContent = info.label;
+  if (titleRepVal) {
+    titleRepVal.textContent = info.isMax
+      ? `${info.rep} / ${info.max} (MAX)`
+      : `${info.rep} / ${info.next}（累計MAX ${info.max}）`;
+  }
+  if (titleRepFill) titleRepFill.style.width = `${info.pct}%`;
+  const subEl = document.querySelector?.("#title-reputation-bar .title-rep-sub");
+  if (subEl) {
+    subEl.textContent = info.isMax
+      ? "最高ランク到達！伝説の名門工房として全国に名を轟かせています。"
+      : `次のランク「Lv.${info.level + 1} ${info.nextTierName}」まであと ${info.remaining} pt（査定スコアが目標以上でUP・未満でDOWN）`;
+  }
 }
 const studioNameInput = document.getElementById("studio-name-input");
 const btnHeaderStudioName = document.getElementById("btn-header-studio-name");
@@ -263,6 +318,30 @@ const btnAuthMockB = document.getElementById("btn-auth-mock-b");
 const btnAuthMyScores = document.getElementById("btn-auth-my-scores");
 const btnAuthLogout = document.getElementById("btn-auth-logout");
 const btnCloseAuth = document.getElementById("btn-close-auth");
+
+const appLoadingScreen = document.getElementById("app-loading-screen");
+const appLoadingBar = document.getElementById("app-loading-bar");
+const appLoadingStatus = document.getElementById("app-loading-status");
+
+function setAppLoadingProgress(pct, label) {
+  if (appLoadingBar) appLoadingBar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  if (appLoadingStatus && label) appLoadingStatus.textContent = label;
+}
+
+function dismissAppLoadingScreen() {
+  if (!appLoadingScreen) return;
+  setAppLoadingProgress(100, "工房オープン！");
+  const hideNow = () => {
+    appLoadingScreen.classList.add("is-loaded");
+  };
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => requestAnimationFrame(hideNow));
+  } else {
+    hideNow();
+  }
+}
+
+setAppLoadingProgress(40, "3Dスタジオを構築中...");
 
 // Resilient 3D StudioScene boot: if WebGL context creation fails, fall back safely
 // so the title screen (orders, artisan selector, DEV entry) NEVER goes blank!
@@ -563,12 +642,25 @@ function setGuideHidden(hidden) {
   }
   updateScreenFaceBadge();
   updateMiniStatus();
+  updateFlipSquareBtn();
   updateToolSwitchBar();
   updateFlashClockTimer();
   syncTopbarOffset();
   if (typeof requestAnimationFrame === "function") {
     requestAnimationFrame(syncTopbarOffset);
   }
+}
+
+function purchaseExactCustomInk(cost = 1500) {
+  const fee = Math.max(0, Math.round(Number(cost) || 1500));
+  if (game.managementMode && studioEconomy && studioEconomy.budget >= fee) {
+    updateStudioEconomy({ ...studioEconomy, budget: studioEconomy.budget - fee }, true);
+  } else {
+    game.profit = (Number(game.profit) || 0) - fee;
+  }
+  playReadyPing();
+  setHint(`💰 特注インクを購入しました！（-¥${fee.toLocaleString()}・目標色と完全一致100%）`);
+  return true;
 }
 
 function updateHandInkPalette() {
@@ -578,6 +670,7 @@ function updateHandInkPalette() {
     game,
     studio,
     onRefresh: drawPrintSubstep,
+    onPurchaseCustomInk: purchaseExactCustomInk,
   });
 }
 
@@ -624,11 +717,16 @@ function updateMiniStatus() {
     const botOk = game.bottomMarkCm != null;
     miniStatusText.textContent = `22.5cm印付け: 上辺 ${topOk ? "✓済" : "未"} / 下辺 ${botOk ? "✓済" : "未"} • 赤い22.5cmの印をクリック`;
   } else if (game.step === "emulsion" && game.mountSubstep === "tape") {
-    const targetX = (((game.topMarkCm ?? 22.5) + (game.bottomMarkCm ?? 22.5)) / 2 - 22.5) / 8;
-    const errXmm = Math.round(Math.abs(game.filmOffsetX - targetX) * 32);
-    const errYmm = Math.round(Math.abs(game.filmOffsetY) * 24);
-    const score = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
-    miniStatusText.textContent = `フィルム合わせ: 左右 ${errXmm}mm / 上下 ${errYmm}mm (${score}%) • ドラッグ/矢印移動 • Enter貼付`;
+    if (!game.filmFlipped) {
+      const pct = Math.round((game.filmFlipProgress || 0) * 100);
+      miniStatusText.textContent = `フィルム裏返し (${pct}%) • 右端の黄色い丸をクリック→左へスライド（または Enter）`;
+    } else {
+      const targetX = (((game.topMarkCm ?? 22.5) + (game.bottomMarkCm ?? 22.5)) / 2 - 22.5) / 8;
+      const errXmm = Math.round(Math.abs(game.filmOffsetX - targetX) * 32);
+      const errYmm = Math.round(Math.abs(game.filmOffsetY) * 24);
+      const score = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
+      miniStatusText.textContent = `フィルム合わせ: 左右 ${errXmm}mm / 上下 ${errYmm}mm (${score}%) • ドラッグ/矢印移動 • Enter貼付`;
+    }
   } else if (game.step === "exposure") {
     const w = game.exposureWeights || {};
     const placed = (w.sponge ? 1 : 0) + (w.plate ? 1 : 0) + (w.tank ? 1 : 0);
@@ -652,7 +750,8 @@ function updateMiniStatus() {
     const errXmm = Math.round(Math.abs(game.screenRegX) * 32);
     const errYmm = Math.round(Math.abs(game.screenRegY) * 24);
     const score = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
-    miniStatusText.textContent = `版位置: 左右 ${errXmm}mm / 上下 ${errYmm}mm (${score}%) • ドラッグ/矢印移動 • Enter確定`;
+    const orientLbl = game.screenInverted180 ? "上下逆向き" : "正向き";
+    miniStatusText.textContent = `版位置: 左右 ${errXmm}mm / 上下 ${errYmm}mm (${score}%) • 向き: ${orientLbl} 反転 (R) • Enter確定`;
   } else if (game.step === "print" && game.printSubstep === "glue") {
     miniStatusText.textContent = game.artisanMode
       ? "スプレーのり塗布 • プラテン全体をドラッグして均一に噴霧"
@@ -858,6 +957,36 @@ function startDtfOrderFromTitle(
   }
 }
 
+function buildHoverArtisanToggleHtml() {
+  const isArtisan = titlePlayMode === "artisan";
+  if (isArtisan) {
+    return `
+      <div class="order-hover-mode-row">
+        <button
+          class="order-hover-artisan-btn is-return"
+          type="button"
+          data-hover-mode-toggle="normal"
+          data-no-keycap="true"
+        >
+          ${uiIcon("rotateCcw", 12)} ノーマルモードに戻す
+        </button>
+      </div>
+    `;
+  }
+  return `
+    <div class="order-hover-mode-row">
+      <button
+        class="order-hover-artisan-btn"
+        type="button"
+        data-hover-mode-toggle="artisan"
+        data-no-keycap="true"
+      >
+        ${uiIcon("flame", 12)} 職人モードにする
+      </button>
+    </div>
+  `;
+}
+
 function buildStaffDelegateBtnHtml({ isDtf = false } = {}) {
   if (titlePlayMode !== "management") return "";
   const scaleLv = studioEconomy?.scaleLevel || 1;
@@ -879,6 +1008,36 @@ function buildStaffDelegateBtnHtml({ isDtf = false } = {}) {
       <span class="order-staff-delegate-badge">${badgeText}</span>
     </button>
   `;
+}
+
+function bindOrderCardActions(card, order, { isDtf = false } = {}) {
+  const delegateBtn = card.querySelector("[data-staff-delegate]");
+  if (delegateBtn) {
+    delegateBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (delegateBtn.dataset.unlocked !== "1") {
+        studioManagerModal.open(delegateBtn.dataset.lockTab || "scale");
+        return;
+      }
+      orderLotModal.open(order, { isDtf });
+    });
+  }
+  card.addEventListener("click", () => {
+    if (titleArtisanSelected) {
+      if (isDtf) {
+        startDtfOrderFromTitle(order, true, { managementMode: false });
+      } else {
+        startOrder(order, false, 2, { managementMode: false });
+        setArtisanMode(true);
+      }
+    } else if (titlePlayMode === "management" && delegateBtn?.dataset.unlocked === "1") {
+      orderLotModal.open(order, { isDtf });
+    } else if (isDtf) {
+      startDtfOrderFromTitle(order, false, { managementMode: titlePlayMode === "management", lotSize: 2 });
+    } else {
+      startOrder(order, false, 2, { managementMode: titlePlayMode === "management" });
+    }
+  });
 }
 
 function renderOrderSelection(filter = activeOrderFilter) {
@@ -906,40 +1065,32 @@ function renderOrderSelection(filter = activeOrderFilter) {
       const card = document.createElement("div");
       card.className = "order-card order-card-dtf";
       const budgetVal = order.maxBudget || order.idealQuote || 0;
+      const dtfDelegateHtml = buildStaffDelegateBtnHtml({ isDtf: true });
       card.innerHTML = `
         <div class="order-head">
           <div class="order-avatar is-dtf">${orderAvatarIcon(order)}</div>
           <div class="order-head-main">
             <div class="order-title">${order.title}<span class="order-method-pill-dtf">${uiIcon("printer", 11)} DTF</span></div>
           </div>
-          ${buildStaffDelegateBtnHtml({ isDtf: true })}
         </div>
+        ${dtfDelegateHtml ? `<div class="order-delegate-row">${dtfDelegateHtml}</div>` : ""}
         <div class="order-tags order-tags-hover" role="tooltip">
           <span class="tag">${order.garmentLabel}</span>
           <span class="tag">${order.inkTypeLabel}</span>
           <span class="tag">製版代 ¥0</span>
           <span class="tag">${order.quantity}枚</span>
           <span class="tag">予算目安 ¥${budgetVal.toLocaleString()}</span>
+          ${buildHoverArtisanToggleHtml()}
         </div>
       `;
-      const delegateBtn = card.querySelector("[data-staff-delegate]");
-      if (delegateBtn) {
-        delegateBtn.addEventListener("click", (e) => {
+      const dtfModeToggleBtn = card.querySelector("[data-hover-mode-toggle]");
+      if (dtfModeToggleBtn) {
+        dtfModeToggleBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          if (delegateBtn.dataset.unlocked !== "1") {
-            studioManagerModal.open(delegateBtn.dataset.lockTab || "scale");
-            return;
-          }
-          orderLotModal.open(order, { isDtf: true });
+          setTitlePlayMode(dtfModeToggleBtn.dataset.hoverModeToggle || "artisan");
         });
       }
-      card.addEventListener("click", () => {
-        if (titleArtisanSelected) {
-          startDtfOrderFromTitle(order, true, { managementMode: false });
-        } else {
-          startDtfOrderFromTitle(order, false, { managementMode: titlePlayMode === "management", lotSize: 2 });
-        }
-      });
+      bindOrderCardActions(card, order, { isDtf: true });
       orderGrid.appendChild(card);
     }
     return;
@@ -950,41 +1101,32 @@ function renderOrderSelection(filter = activeOrderFilter) {
   for (const order of list) {
     const card = document.createElement("div");
     card.className = "order-card";
+    const silkDelegateHtml = buildStaffDelegateBtnHtml({ isDtf: false });
     card.innerHTML = `
       <div class="order-head">
         <div class="order-avatar">${orderAvatarIcon(order)}</div>
         <div class="order-head-main">
           <div class="order-title">${order.title}</div>
         </div>
-        ${buildStaffDelegateBtnHtml({ isDtf: false })}
       </div>
+      ${silkDelegateHtml ? `<div class="order-delegate-row">${silkDelegateHtml}</div>` : ""}
       <div class="order-tags order-tags-hover" role="tooltip">
         <span class="tag">${order.garmentLabel}</span>
         <span class="tag">${order.inkTypeLabel} / ${order.inkName}</span>
         ${order.requiredCoatPasses > 1 ? `<span class="tag" style="background:rgba(248,250,252,0.16);color:#f8fafc;border-color:rgba(248,250,252,0.4);">${uiIcon("sparkles", 11)} インク〜乾燥×${order.requiredCoatPasses}回</span>` : ""}
         <span class="tag">${order.quantity}枚</span>
         <span class="tag">予算目安 ¥${order.budget.toLocaleString()}</span>
+        ${buildHoverArtisanToggleHtml()}
       </div>
     `;
-    const delegateBtn = card.querySelector("[data-staff-delegate]");
-    if (delegateBtn) {
-      delegateBtn.addEventListener("click", (e) => {
+    const silkModeToggleBtn = card.querySelector("[data-hover-mode-toggle]");
+    if (silkModeToggleBtn) {
+      silkModeToggleBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (delegateBtn.dataset.unlocked !== "1") {
-          studioManagerModal.open(delegateBtn.dataset.lockTab || "scale");
-          return;
-        }
-        orderLotModal.open(order, { isDtf: false });
+        setTitlePlayMode(silkModeToggleBtn.dataset.hoverModeToggle || "artisan");
       });
     }
-    card.addEventListener("click", () => {
-      if (titleArtisanSelected) {
-        startOrder(order, false, 2, { managementMode: false });
-        setArtisanMode(true);
-      } else {
-        startOrder(order, false, 2, { managementMode: titlePlayMode === "management" });
-      }
-    });
+    bindOrderCardActions(card, order, { isDtf: false });
     orderGrid.appendChild(card);
   }
 }
@@ -1671,6 +1813,35 @@ function updateFlipSquareBtn() {
     game.inkPhase === "stir";
   stirArrowOverlay.classList.toggle("hidden", !showStir);
 
+  if (regFlipPanel) {
+    const regFlipGuideWrap = document.getElementById("reg-flip-guide-wrap");
+    const showRegFlip =
+      titleOverlay.classList.contains("hidden") &&
+      game.step === "print" &&
+      game.printSubstep === "reg" &&
+      game.guideHidden &&
+      !game.artisanMode;
+    const wasHidden = regFlipPanel.classList.contains("hidden");
+    regFlipPanel.classList.toggle("hidden", !showRegFlip);
+    if (!showRegFlip) {
+      if (game._regFlipShrinkTimer) {
+        clearTimeout(game._regFlipShrinkTimer);
+        game._regFlipShrinkTimer = null;
+      }
+      regFlipGuideWrap?.classList.remove("is-docked");
+    } else if (wasHidden) {
+      regFlipGuideWrap?.classList.remove("is-docked");
+      scheduleRegFlipAutoShrink();
+    }
+    if (showRegFlip) {
+      if (regSideOrientVal) {
+        regSideOrientVal.textContent = game.screenInverted180 ? "上下逆向き（首元が手前）" : "正向き（上が奥側）";
+        regSideOrientVal.style.color = game.screenInverted180 ? "#86efac" : "#fde68a";
+      }
+      btnRegSideFlip?.classList.toggle("is-inverted", Boolean(game.screenInverted180));
+    }
+  }
+
   const showSqHud =
     titleOverlay.classList.contains("hidden") &&
     game.step === "print" &&
@@ -1996,6 +2167,7 @@ function updateScrapeInkHud() {
         ? "linear-gradient(90deg, #f97316, #ef4444, #fde047)"
         : "linear-gradient(90deg, #38bdf8, #60a5fa, #34d399)",
       valueColor: isHg ? "#fdba74" : "#7dd3fc",
+      idleFadeMs: 5000,
     });
   } else if (isScrape) {
     const rem = Math.max(0, 100 - Math.round(game.inkScraped));
@@ -2159,10 +2331,16 @@ function updateToolSwitchBar() {
     if (!expanded) {
       const curLabel = tabMeta[game.selectedDryerId] || "乾燥機";
       const recShort = showRec && !isRunning ? `（おすすめ: ${recIds.map((id) => tabMeta[id] || id).join("/")}）` : "";
+      const needsSwitch = showRec && !isRunning && allowedDryers.length > 1 && !recIds.includes(game.selectedDryerId);
       toolSwitchBar.innerHTML = `
-        <button class="ts-dry-toggle-btn" id="ts-dry-expand" type="button" title="乾燥機選択メニューを展開">
+        <div class="ts-dry-outer-pointer" aria-hidden="true">
+          <svg viewBox="0 0 28 32" width="24" height="28">
+            <path d="M14 2 V22 M6 15 L14 25 L22 15" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <button class="ts-dry-toggle-btn ${needsSwitch ? "is-needs-switch" : ""}" id="ts-dry-expand" type="button" title="乾燥機選択メニューを展開">
           <span>🔥 乾燥機選択：<strong>${curLabel}</strong>${recShort ? `<span class="ts-dry-rec-mini">${recShort}</span>` : ""}</span>
-          <span class="ts-dry-arrow">▸</span>
+          <span class="ts-dry-arrow-pill"><span>切替</span><span class="ts-dry-arrow" aria-hidden="true">▶</span></span>
         </button>
       `;
       toolSwitchBar.querySelector("#ts-dry-expand")?.addEventListener("click", () => {
@@ -2355,7 +2533,7 @@ function updateToolSwitchBar() {
       toolSwitchBar.classList.remove("hidden");
       toolSwitchBar.innerHTML = `
         ${issues.clog ? `<button class="btn btn-primary" id="ts-sq-view-screen" type="button">🔍 版を見て詰まりを修正</button>` : ""}
-        ${issues.faded ? `<button class="btn btn-uv" id="ts-sq-reprint" type="button">🔧 版を下げて再ストローク</button>` : ""}
+        ${issues.faded ? `<button class="btn btn-uv" id="ts-sq-reprint" type="button" data-kbd-shortcut="Enter">🔧 版を下げて再ストローク (Enter)</button>` : ""}
         ${issues.bleed ? `<span style="font-size:11px;color:#fde68a;font-weight:700;padding:0 6px;">✨ 生地のはみ出しをクリックで拭き取り</span>` : ""}
       `;
       toolSwitchBar.querySelector("#ts-sq-view-screen")?.addEventListener("click", () => {
@@ -2579,6 +2757,9 @@ function renderEmulsionStep() {
   game.bottomMarkCm = null;
   game.filmOffsetX = (Math.random() > 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.18);
   game.filmOffsetY = (Math.random() > 0.5 ? 1 : -1) * 0.14;
+  game.filmFlipped = false;
+  game.filmFlipProgress = 0;
+  game.filmFlipDragging = false;
   game.filmTaped = false;
 
   studio.resetMeshTexture("coated");
@@ -2587,6 +2768,79 @@ function renderEmulsionStep() {
   studio.drawFrameEdgeMarks({ showRuler: true, topCm: null, bottomCm: null });
 
   drawFilmMountSubstep();
+}
+
+function computeAlignMetrics(dx, dy) {
+  const errXmm = Math.round(Math.abs(dx) * 32);
+  const errYmm = Math.round(Math.abs(dy) * 24);
+  const score = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
+  return { errXmm, errYmm, score };
+}
+
+function toggleScreenOrientation180() {
+  game.screenInverted180 = !game.screenInverted180;
+  syncPressPlateOrientation();
+  drawPrintSubstep();
+}
+
+function syncFilmFlipUI(progress, { showFlipHandle = false, showFlipHand = true } = {}) {
+  game.filmFlipProgress = progress;
+  studio.setMountFilmState({
+    visible: true,
+    offsetX: 0,
+    offsetY: 0,
+    taped: false,
+    flipProgress: progress,
+    showFlipHandle,
+    showFlipHand,
+  });
+  const pct = Math.round(progress * 100);
+  const pctEl = panel.querySelector("#film-flip-pct");
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  const barEl = panel.querySelector("#film-flip-bar");
+  if (barEl) barEl.style.width = `${pct}%`;
+}
+
+function animateFilmFlipTo(targetProgress, onDone) {
+  if (game.filmFlipAnimId) {
+    cancelAnimationFrame(game.filmFlipAnimId);
+    game.filmFlipAnimId = null;
+  }
+  const startProg = game.filmFlipProgress || 0;
+  const startMs = performance.now();
+  const durMs = 420;
+  const tick = (now) => {
+    const t = Math.min(1, (now - startMs) / durMs);
+    const eased = 1 - Math.pow(1 - t, 3);
+    syncFilmFlipUI(startProg + (targetProgress - startProg) * eased, {
+      showFlipHandle: false,
+      showFlipHand: t < 1,
+    });
+    if (t < 1) {
+      game.filmFlipAnimId = requestAnimationFrame(tick);
+    } else {
+      game.filmFlipAnimId = null;
+      onDone?.();
+    }
+  };
+  game.filmFlipAnimId = requestAnimationFrame(tick);
+}
+
+function completeFilmFlip() {
+  if (game.filmFlipped) return;
+  game.filmFlipped = true;
+  game.filmFlipProgress = 1;
+  game.filmFlipDragging = false;
+  studio.setMountFilmState({
+    visible: true,
+    offsetX: game.filmOffsetX,
+    offsetY: game.filmOffsetY,
+    taped: false,
+    flipProgress: 1,
+    showFlipHandle: false,
+    showFlipHand: false,
+  });
+  playStepClearEffect("フィルム裏返し完了！", () => drawFilmMountSubstep());
 }
 
 function drawFilmMountSubstep() {
@@ -2636,6 +2890,46 @@ function drawFilmMountSubstep() {
         });
       });
     }
+  } else if (!game.filmFlipped) {
+    studio.setStation("film_tape");
+    studio.drawFrameEdgeMarks({ showRuler: false, topCm: game.topMarkCm, bottomCm: game.bottomMarkCm });
+    studio.setMountFilmState({
+      visible: true,
+      offsetX: 0,
+      offsetY: 0,
+      taped: false,
+      flipProgress: game.filmFlipProgress || 0,
+      showFlipHandle: !game.filmFlipDragging,
+      showFlipHand: Boolean(game.filmFlipDragging),
+    });
+    setHint("フィルム右端の黄色い丸マークをクリックして左へスライドし、フィルムを裏返してください！");
+
+    const pct = Math.round((game.filmFlipProgress || 0) * 100);
+    panel.innerHTML = `
+      <div class="panel-eyebrow">STEP 3 / 8 • 製版② フィルムを裏返す</div>
+      <h2>貼り付け前にフィルムを裏返そう</h2>
+      <p>版のうら面（印刷面）へ正しく露光するため、<strong>フィルム右端の黄色い丸マーク</strong>をクリックして<strong>左へスライド</strong>し、フィルムを裏返してください。<br>裏返すと印刷面が下になり、黒のデザインが少し薄く見えます。</p>
+
+      <div class="card-box">
+        <div class="meter-label">
+          <span>フィルム裏返し進捗</span>
+          <strong id="film-flip-pct">${pct}%</strong>
+        </div>
+        <div class="meter-track"><div class="meter-fill" id="film-flip-bar" style="width:${pct}%;"></div></div>
+        <div style="font-size:11.5px;color:#fde68a;margin-top:6px;">
+          🖱 フィルム右端の黄色い丸をつかんで ← 左方向へスライド
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-full" id="btn-auto-flip-film" type="button">
+        右端を持ってフィルムを裏返す (Enter)
+      </button>
+    `;
+
+    panel.querySelector("#btn-auto-flip-film")?.addEventListener("click", () => {
+      animateFilmFlipTo(1, completeFilmFlip);
+    });
+    updateMiniStatus();
   } else {
     studio.setStation("film_tape");
     studio.drawFrameEdgeMarks({ showRuler: false, topCm: game.topMarkCm, bottomCm: game.bottomMarkCm });
@@ -2644,8 +2938,11 @@ function drawFilmMountSubstep() {
       offsetX: game.filmOffsetX,
       offsetY: game.filmOffsetY,
       taped: game.filmTaped,
+      flipProgress: 1,
+      showFlipHandle: false,
+      showFlipHand: false,
     });
-    setHint("ドラッグ または 矢印/WASDキーでフィルムを動かし、上下のマジック印とトンボの縦線を一直線に合わせて貼ろう");
+    setHint("ドラッグ または 矢印/WASDキーで裏返したフィルムを動かし、上下のマジック印とトンボの縦線を一直線に合わせて貼ろう");
 
     const targetX = (((game.topMarkCm ?? 22.5) + (game.bottomMarkCm ?? 22.5)) / 2 - 22.5) / 8;
     const errXmm = Math.round(Math.abs(game.filmOffsetX - targetX) * 32);
@@ -3174,7 +3471,7 @@ function drawWashoutSubstep() {
       </div>
 
       <button class="btn btn-primary btn-full" id="btn-to-mask" ${allDry ? "" : "disabled"}>
-        ${allDry ? "完全乾燥100%！マスキングテープ貼りへ進む" : `すべての湿りを潰して100%にしてください (${pct}%)`}
+        ${allDry ? "完全乾燥100%！2回目露光（後露光）へ進む" : `すべての湿りを潰して100%にしてください (${pct}%)`}
       </button>
     `;
 
@@ -3188,7 +3485,7 @@ function drawWashoutSubstep() {
     });
     panel.querySelector("#btn-to-mask").addEventListener("click", () => {
       playStepClearEffect("版の完全乾燥 完了！", () => {
-        game.washSubstep = "mask";
+        game.washSubstep = "post_expose";
         drawWashoutSubstep();
       });
     });
@@ -3196,7 +3493,7 @@ function drawWashoutSubstep() {
     if (allDry) {
       notifyStageReady("版の完全乾燥 100% 達成！", () => {
         playStepClearEffect("版の完全乾燥 完了！", () => {
-          game.washSubstep = "mask";
+          game.washSubstep = "post_expose";
           drawWashoutSubstep();
         });
       });
@@ -3219,7 +3516,7 @@ function drawWashoutSubstep() {
     const allDone = doneCount === labels.length;
 
     panel.innerHTML = `
-      <div class="panel-eyebrow">STEP 5 / 8 • 製版④-2 マスキングテープ貼り</div>
+      <div class="panel-eyebrow">STEP 5 / 8 • 製版④-4 マスキングテープ貼り</div>
       <h2>縁の四角とトンボにマスキングを貼ろう</h2>
       <p>印刷時のインク漏れとトンボの写り込みを防ぐため、3Dの版の<strong>縁の4辺（四角）</strong>と<strong>上下のトンボ</strong>（計6箇所）をクリックしてマスキングテープを貼ります。</p>
 
@@ -3229,7 +3526,7 @@ function drawWashoutSubstep() {
       </div>
 
       <button class="btn btn-primary btn-full" id="btn-to-print" ${allDone ? "" : "disabled"}>
-        ${allDone ? "マスキング完了！2回目の露光（後露光）へ進む" : `残り ${labels.length - doneCount} 箇所にテープを貼ってください`}
+        ${allDone ? "シルク版完成！回転台へセットして印刷へ進む" : `残り ${labels.length - doneCount} 箇所にテープを貼ってください`}
       </button>
     `;
 
@@ -3248,17 +3545,16 @@ function drawWashoutSubstep() {
       wrap.appendChild(b);
     }
 
-    const goPostExpose = () => {
-      playStepClearEffect("マスキング完了！", () => {
+    const goPrintStep = () => {
+      playStepClearEffect("マスキング完了！シルク版完成！", () => {
         studio.setMaskingTapeState(game.maskingSlots, false, true);
-        game.washSubstep = "post_expose";
-        drawWashoutSubstep();
+        goToStep("print");
       });
     };
 
-    panel.querySelector("#btn-to-print").addEventListener("click", goPostExpose);
+    panel.querySelector("#btn-to-print").addEventListener("click", goPrintStep);
     if (allDone) {
-      notifyStageReady("マスキング 6/6箇所 達成！", goPostExpose, "2回目露光へ (Enter)");
+      notifyStageReady("マスキング 6/6箇所 達成！", goPrintStep, "印刷へ進む (Enter)");
     }
   } else if (game.washSubstep === "post_expose") {
     renderPostExposureSubstep();
@@ -3278,13 +3574,13 @@ function ensurePostMaskingApplied() {
 }
 
 function renderPostExposureSubstep() {
-  // 2nd UV Exposure (Post-Exposure / Hardening Cure): NO sponge, NO iron weight, NO water tank needed!
+  // 2nd UV Exposure (Post-Exposure / Hardening Cure): BEFORE masking, NO sponge/iron weight/water tank needed!
   studio.setStation("exposure");
   studio.setMountFilmState({ visible: false });
   studio.setExposureWeights({ sponge: false, ironPlate: false, waterTank: false }, true);
-  ensurePostMaskingApplied();
+  studio.setMaskingTapeState(null, false, false);
 
-  // Show the developed & masked emerald plate directly on the UV exposure bed
+  // Show the developed & dried emerald plate directly on the UV exposure bed
   const cleanPlate = buildCleanPlateCanvas();
   const mctx = studio.meshCanvas.getContext("2d");
   mctx.clearRect(0, 0, ART_SIZE, ART_SIZE);
@@ -3328,9 +3624,9 @@ function renderPostExposureSubstep() {
     }
 
     panel.innerHTML = `
-      <div class="panel-eyebrow">STEP 5 / 8 • 製版⑦ 2回目の露光（後露光・硬化仕上げ）</div>
+      <div class="panel-eyebrow">STEP 5 / 8 • 製版④-3 2回目の露光（後露光・硬化仕上げ）</div>
       <h2>版を硬化させる2回目のUV露光</h2>
-      <p>マスキング後の仕上げ露光です。フィルムは外れているため<strong>スポンジ・おもり・ポリタンクは乗せずに</strong>そのまま奥側の3D露光スイッチ（またはSpaceキー）で露光します。</p>
+      <p>乾燥後、マスキングを貼る前に乳剤全体をしっかり硬化させます。フィルムは外れているため<strong>スポンジ・おもり・ポリタンクは乗せずに</strong>そのまま奥側の3D露光スイッチ（またはSpaceキー）で露光します。</p>
 
       <div class="card-box">
         <div class="meter-label"><span>2回目 露光タイマー</span><strong id="exp2-sec">${game.exposureSec.toFixed(1)} 秒</strong></div>
@@ -3344,7 +3640,7 @@ function renderPostExposureSubstep() {
       <button class="btn ${game.exposureRunning ? "btn-primary" : "btn-uv"} btn-full ${finished ? "hidden" : ""}" id="btn-exp2-toggle">
         ${game.exposureRunning ? "ここで2回目露光をストップ！" : "2回目UV露光スタート (88.0秒〜)"}
       </button>
-      <button class="btn btn-primary btn-full ${finished ? "" : "hidden"}" id="btn-exp2-to-print">シルク版完成！回転台へセットする</button>
+      <button class="btn btn-primary btn-full ${finished ? "" : "hidden"}" id="btn-exp2-to-print">2回目露光完了！マスキングテープ貼りへ進む</button>
     `;
 
     const btnToggle = panel.querySelector("#btn-exp2-toggle");
@@ -3393,11 +3689,16 @@ function renderPostExposureSubstep() {
     if (btnUvLiveStop) btnUvLiveStop.onclick = togglePostUV;
     btnToggle.addEventListener("click", togglePostUV);
 
-    btnNext.addEventListener("click", () => {
+    const goMaskStep = () => {
       if (uvLiveHud) uvLiveHud.classList.add("hidden");
       if (uvTimerPill) uvTimerPill.classList.add("hidden");
-      playStepClearEffect("2回目露光（硬化仕上げ）完了！", () => goToStep("print"));
-    });
+      playStepClearEffect("2回目露光（硬化仕上げ）完了！", () => {
+        game.washSubstep = "mask";
+        drawWashoutSubstep();
+      });
+    };
+
+    btnNext.addEventListener("click", goMaskStep);
   }
 
   function finishPostUV() {
@@ -3414,8 +3715,11 @@ function renderPostExposureSubstep() {
     notifyStageReady(`2回目露光完了！（${game.exposureSec.toFixed(1)}秒）`, () => {
       if (uvLiveHud) uvLiveHud.classList.add("hidden");
       if (uvTimerPill) uvTimerPill.classList.add("hidden");
-      playStepClearEffect("2回目露光（硬化仕上げ）完了！", () => goToStep("print"));
-    });
+      playStepClearEffect("2回目露光（硬化仕上げ）完了！", () => {
+        game.washSubstep = "mask";
+        drawWashoutSubstep();
+      });
+    }, "マスキングへ進む (Enter)");
   }
 
   drawPostExpUI();
@@ -3502,9 +3806,12 @@ function handleWetRagWashout(hit) {
 function renderPrintStep() {
   ensurePostMaskingApplied();
   game.printSubstep = "reg";
-  // Start screen slightly off-center horizontally so player aligns tombo to the black vertical platen line!
+  // Start screen slightly off-center horizontally and mostly right-side-up so player checks & flips it upside-down!
   game.screenRegX = (Math.random() > 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.2);
   game.screenRegY = (Math.random() > 0.5 ? 1 : -1) * 0.12;
+  game.screenInverted180 = Math.random() < 0.28;
+  game.designBidirectionalSymmetry = detectCanvasBidirectionalSymmetry(game.rasterCanvas || game.stencilCanvas);
+  game.screenRegOrientationResult = null;
   game.gluePct = 0;
   game.glueGrid.fill(0);
   game.glueCovered = 0;
@@ -3527,6 +3834,7 @@ function renderPrintStep() {
   studio.setGarmentOnPlaten(false);
   studio.resetPlatenTexture(0);
   studio.setScreenRegOffset(game.screenRegX, game.screenRegY);
+  syncPressPlateOrientation();
   studio.setScreenArmDown(true);
   studio.setInkBead(false, 1);
 
@@ -3541,19 +3849,34 @@ function drawPrintSubstep() {
   if (game.printSubstep === "reg") {
     studio.setStation("press_reg");
     studio.setScreenArmDown(true);
-    setHint("ドラッグ または 矢印/WASDキーで版を動かし、プラテン黒縦線と上下トンボを合わせよう");
+    syncPressPlateOrientation();
+    setHint("Rキーまたはボタンで版の上下向きを確認・反転し、黒縦線と上下トンボを合わせよう（基本は上下逆向きが正解）");
 
+    if (!game.designBidirectionalSymmetry) {
+      game.designBidirectionalSymmetry = detectCanvasBidirectionalSymmetry(game.rasterCanvas || game.stencilCanvas);
+    }
     const errXmm = Math.round(Math.abs(game.screenRegX) * 32);
     const errYmm = Math.round(Math.abs(game.screenRegY) * 24);
     const regScore = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
+    const orientText = game.screenInverted180 ? "上下逆向き（首元が手前）" : "正向き（上が奥側）";
 
     panel.innerHTML = `
-      <div class="panel-eyebrow">STEP 6 / 8 • 印刷① 回転台 版の位置合わせ</div>
-      <h2>プラテン黒縦線 × トンボ合わせ</h2>
-      <p>PAT回転台の白いプラテン中央に入っている<strong>黒い縦線</strong>と、版の上下中央に打った<strong>トンボ</strong>が重なるよう<strong>キーボード操作</strong>で調整します。</p>
+      <div class="panel-eyebrow">STEP 6 / 8 • 印刷① 回転台 版の位置＆向き合わせ</div>
+      <h2>プラテン黒縦線 × トンボ＆上下向き合わせ</h2>
+      <p>回転台は<strong>手前側が首元（襟）</strong>になるため、基本は<strong>版を上下逆向き</strong>にセットするのが正解です（上下左右対称のデザインは向き不問）。向きを確認したうえで、黒縦線と上下トンボを一直線に合わせてください。</p>
+      <figure class="reg-flip-diagram" style="margin-bottom:10px;">
+        <img src="/assets/platen-orientation-guide.svg" alt="プラテンへの生地セット向き図解：手前側が首元（襟）、絵柄・版は上下逆向き" width="280" height="192" />
+      </figure>
 
       <div class="card-box">
-        <div class="meter-label"><span>中心線とのズレ</span><strong id="reg-readout">左右 ${errXmm}mm / 上下 ${errYmm}mm（精度 ${regScore}%）</strong></div>
+        <div class="meter-label">
+          <span>現在の版の向き</span>
+          <strong id="reg-orient-label" style="color:${game.screenInverted180 ? "#86efac" : "#fde68a"};">${orientText}</strong>
+        </div>
+        <button class="btn btn-uv btn-full" id="btn-flip-screen-180" type="button" style="margin:6px 0 8px;">
+          ⇅ 版の上下を反転する (R)
+        </button>
+        <div class="meter-label"><span>中心線とのズレ</span><strong id="reg-readout">左右 ${errXmm}mm / 上下 ${errYmm}mm（位置精度 ${regScore}%）</strong></div>
         <div class="key-guide" aria-label="キーボード操作ガイド">
           <div class="key-row"><kbd class="keycap" data-key="up">↑</kbd></div>
           <div class="key-row">
@@ -3561,13 +3884,14 @@ function drawPrintSubstep() {
             <kbd class="keycap" data-key="down">↓</kbd>
             <kbd class="keycap" data-key="right">→</kbd>
           </div>
-          <div class="key-sub">ドラッグ / 矢印・WASD で移動・Shift併用で微調整・Enterで確定</div>
+          <div class="key-sub">R で上下反転・ドラッグ / 矢印・WASD で移動・Shift併用で微調整・Enterで確定</div>
         </div>
       </div>
 
       <button class="btn btn-primary btn-full" id="btn-reg-lock">クランプ固定！アームを上げて糊付けへ (Enter)</button>
     `;
 
+    panel.querySelector("#btn-flip-screen-180")?.addEventListener("click", toggleScreenOrientation180);
     panel.querySelector("#btn-reg-lock").addEventListener("click", confirmScreenReg);
     updateMiniStatus();
   } else if (game.printSubstep === "glue") {
@@ -3719,6 +4043,7 @@ function drawPrintSubstep() {
         totalCoatPasses: getTotalCoatPasses(),
         setHint,
         onRefresh: drawPrintSubstep,
+        onPurchaseCustomInk: purchaseExactCustomInk,
       });
     } else if (game.inkPhase === "stir") {
       studio.setStation("press_ink_stir");
@@ -3981,6 +4306,8 @@ function renderPackSubstep() {
   game.packState = { mode, hungCount: 0, bagOpened: false, folded: false, slidIn: false, boxed: false, taped: false };
 
   // Ensure printed design is clearly visible on the garment (even when jumping here in DEV test mode!)
+  // On the upright hanger / folded display (collar/handles at TOP), a correctly upside-down screen
+  // produces an upright print; a non-inverted screen produces an upside-down print!
   if (game.printableStencil) {
     studio.resetGarmentTexture(o.garmentColor);
     const inkHex = game.activeInkHex || o.inkColor;
@@ -3989,7 +4316,7 @@ function renderPackSubstep() {
     temp.width = ART_SIZE;
     temp.height = ART_SIZE;
     const tctx = temp.getContext("2d");
-    tctx.drawImage(game.printableStencil, 0, 0, ART_SIZE, ART_SIZE);
+    drawOrientedArt(tctx, game.printableStencil, !game.screenInverted180);
     tctx.globalCompositeOperation = "source-in";
     tctx.fillStyle = inkHex;
     tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
@@ -4185,6 +4512,7 @@ function performSqueegeeFloodTilt() {
   playSqueegeeFloodSfx();
 
   renderSqueegeeStageUI();
+  updateMiniStatus();
   updateToolSwitchBar();
 }
 
@@ -4198,7 +4526,7 @@ function redrawGarmentWithIssues() {
   temp.width = ART_SIZE;
   temp.height = ART_SIZE;
   const tctx = temp.getContext("2d");
-  tctx.drawImage(game.printableStencil, 0, 0, ART_SIZE, ART_SIZE);
+  drawOrientedArt(tctx, game.printableStencil, Boolean(game.screenInverted180));
   tctx.globalCompositeOperation = "source-in";
   tctx.fillStyle = inkHex;
   tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
@@ -4299,10 +4627,7 @@ function redrawScreenMeshClogOverlay() {
   if (!game.stencilCanvas) return;
   studio.resetMeshTexture("coated");
   const mctx = studio.meshCanvas.getContext("2d");
-  mctx.save();
-  mctx.globalCompositeOperation = "destination-out";
-  mctx.drawImage(game.stencilCanvas, 0, 0, ART_SIZE, ART_SIZE);
-  mctx.restore();
+  drawOrientedArt(mctx, game.stencilCanvas, Boolean(game.screenInverted180), "destination-out");
 
   if (game.sqInspecting && game.printIssues.clog) {
     const cx = ART_SIZE * 0.56;
@@ -4355,6 +4680,7 @@ function setSqueegeeInspectScreenView(viewingScreen) {
   studio.setScreenArmDown(game.sqViewingScreen);
   redrawScreenMeshClogOverlay();
   renderSqueegeeStageUI();
+  updateMiniStatus();
   updateToolSwitchBar();
 }
 
@@ -4445,6 +4771,7 @@ function triggerArmUpInspection() {
   redrawScreenMeshClogOverlay();
   redrawGarmentWithIssues();
   renderSqueegeeStageUI();
+  updateMiniStatus();
   updateToolSwitchBar();
 }
 
@@ -4551,7 +4878,8 @@ function renderSqueegeeStageUI() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "btn btn-uv btn-sm btn-full";
-      b.textContent = "🔧 版を下げてもう一度ストローク（追刷り）";
+      b.dataset.kbdShortcut = "Enter";
+      b.textContent = "🔧 版を下げてもう一度ストローク（追刷り） (Enter)";
       b.addEventListener("click", startFadedReprintStroke);
       sqHudActions.appendChild(b);
     }
@@ -4657,7 +4985,8 @@ function renderSqueegeeStageUI() {
       if (issues.faded) {
         const b = document.createElement("button");
         b.className = "btn btn-uv btn-full";
-        b.textContent = "🔧 版を下げてもう一度ストローク（追刷り）";
+        b.dataset.kbdShortcut = "Enter";
+        b.textContent = "🔧 版を下げてもう一度ストローク（追刷り） (Enter)";
         b.addEventListener("click", startFadedReprintStroke);
         rWrap.appendChild(b);
       }
@@ -4712,11 +5041,13 @@ function handleSqueegeeDrag(hit, now) {
     const inkHex = game.activeInkHex || game.order.inkColor;
     const gctx = studio.garmentCanvas.getContext("2d");
 
-    // Reuse a single cached tinted stencil canvas (rebuilt only when ink color or stencil changes)
+    // Reuse a single cached tinted stencil canvas (rebuilt only when ink color, stencil, or 180deg orientation changes)
+    const inv180 = Boolean(game.screenInverted180);
     if (
       !game._tintedStencilCanvas ||
       game._tintedStencilInk !== inkHex ||
-      game._tintedStencilSrc !== game.printableStencil
+      game._tintedStencilSrc !== game.printableStencil ||
+      game._tintedStencilInv !== inv180
     ) {
       if (!game._tintedStencilCanvas) {
         game._tintedStencilCanvas = document.createElement("canvas");
@@ -4726,13 +5057,14 @@ function handleSqueegeeDrag(hit, now) {
       const tctx = game._tintedStencilCanvas.getContext("2d");
       tctx.clearRect(0, 0, ART_SIZE, ART_SIZE);
       tctx.globalCompositeOperation = "source-over";
-      tctx.drawImage(game.printableStencil, 0, 0, ART_SIZE, ART_SIZE);
+      drawOrientedArt(tctx, game.printableStencil, inv180);
       tctx.globalCompositeOperation = "source-in";
       tctx.fillStyle = inkHex;
       tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
       tctx.globalCompositeOperation = "source-over";
       game._tintedStencilInk = inkHex;
       game._tintedStencilSrc = game.printableStencil;
+      game._tintedStencilInv = inv180;
     }
     const temp = game._tintedStencilCanvas;
 
@@ -4832,7 +5164,19 @@ function handleSqueegeeDrag(hit, now) {
 
 /* ---------------- STEP 7: CLEANUP (SCRAPE -> WET-RAG WASH -> TIDY) ---------------- */
 
-function buildCleanPlateCanvas() {
+function drawOrientedArt(ctx, src, invert180 = false, compositeOp = null) {
+  if (!ctx || !src) return;
+  ctx.save();
+  if (invert180) {
+    ctx.translate(ART_SIZE, ART_SIZE);
+    ctx.rotate(Math.PI);
+  }
+  if (compositeOp) ctx.globalCompositeOperation = compositeOp;
+  ctx.drawImage(src, 0, 0, ART_SIZE, ART_SIZE);
+  ctx.restore();
+}
+
+function buildCleanPlateCanvas(invert180 = Boolean((game.step === "print" || game.step === "cleanup") && game.screenInverted180)) {
   const c = document.createElement("canvas");
   c.width = ART_SIZE;
   c.height = ART_SIZE;
@@ -4859,12 +5203,19 @@ function buildCleanPlateCanvas() {
   const ectx = em.getContext("2d");
   ectx.fillStyle = "rgba(14, 152, 165, 0.90)";
   ectx.fillRect(0, 0, ART_SIZE, ART_SIZE);
-  if (game.stencilCanvas) {
-    ectx.globalCompositeOperation = "destination-out";
-    ectx.drawImage(game.stencilCanvas, 0, 0, ART_SIZE, ART_SIZE);
-  }
+  drawOrientedArt(ectx, game.stencilCanvas, invert180, "destination-out");
   ctx.drawImage(em, 0, 0);
   return c;
+}
+
+function syncPressPlateOrientation() {
+  const inv = Boolean(game.screenInverted180);
+  studio.setScreenInverted180?.(inv);
+  game.cleanPlateCanvas = buildCleanPlateCanvas(inv);
+  const mctx = studio.meshCanvas.getContext("2d");
+  mctx.clearRect(0, 0, ART_SIZE, ART_SIZE);
+  mctx.drawImage(game.cleanPlateCanvas, 0, 0, ART_SIZE, ART_SIZE);
+  studio.refreshMeshTexture();
 }
 
 function measureInkResidueAlpha(canvas) {
@@ -5186,6 +5537,7 @@ function renderResultStep() {
     loadStudioReputation,
     saveStudioReputation,
     getReputationRank,
+    getReputationTierInfo,
     renderReputationUI,
     computeHourlyWageStats,
     formatRealTimeJp,
@@ -5257,11 +5609,11 @@ function handlePlateDryAction(hit) {
   if (pct >= 100) {
     if (btnMask) {
       btnMask.disabled = false;
-      btnMask.textContent = "完全乾燥100%！マスキングテープ貼りへ進む";
+      btnMask.textContent = "完全乾燥100%！2回目露光（後露光）へ進む";
     }
     notifyStageReady("版の完全乾燥 100% 達成！", () => {
       playStepClearEffect("版の完全乾燥 完了！", () => {
-        game.washSubstep = "mask";
+        game.washSubstep = "post_expose";
         drawWashoutSubstep();
       });
     });
@@ -5620,6 +5972,26 @@ canvas.addEventListener("pointerdown", (e) => {
       return;
     }
   }
+  if (game.step === "emulsion" && game.mountSubstep === "tape" && !game.filmFlipped) {
+    if (studio.raycastMountFilmFlipHandle(e.clientX, e.clientY)) {
+      game.filmFlipDragging = true;
+      game.filmFlipStartX = e.clientX;
+      game.filmFlipStartProg = game.filmFlipProgress || 0;
+      game.pointerDown = true;
+      studio.setMountFilmState({
+        visible: true,
+        offsetX: 0,
+        offsetY: 0,
+        taped: false,
+        flipProgress: Math.max(0.04, game.filmFlipProgress || 0),
+        showFlipHandle: false,
+        showFlipHand: true,
+      });
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+    return;
+  }
   if (game.step === "print" && game.printSubstep === "dry" && handleConveyorSwitchClickFn) {
     const swKey = studio.raycastConveyorSwitch(e.clientX, e.clientY);
     if (swKey) {
@@ -5842,6 +6214,21 @@ window.addEventListener("pointermove", (e) => {
   game.lastClientX = e.clientX;
   game.lastClientY = e.clientY;
 
+  if (game.step === "emulsion" && game.mountSubstep === "tape" && !game.filmFlipped) {
+    if (!game.filmFlipDragging) return;
+    const dxLeft = game.filmFlipStartX - e.clientX;
+    const prog = Math.max(0, Math.min(1, (game.filmFlipStartProg || 0) + dxLeft / 240));
+    syncFilmFlipUI(prog, { showFlipHandle: false, showFlipHand: true });
+    updateMiniStatus();
+    if (prog >= 0.92) {
+      game.filmFlipDragging = false;
+      game.pointerDown = false;
+      canvas.style.cursor = "";
+      completeFilmFlip();
+    }
+    return;
+  }
+
   if (game.step === "emulsion" && game.mountSubstep === "tape") {
     const sens = e.shiftKey ? 0.0012 : 0.0032;
     game.filmOffsetX = Math.max(-0.7, Math.min(0.7, game.filmOffsetX + dcx * sens));
@@ -5853,9 +6240,7 @@ window.addEventListener("pointermove", (e) => {
       taped: game.filmTaped,
     });
     const targetX = (((game.topMarkCm ?? 22.5) + (game.bottomMarkCm ?? 22.5)) / 2 - 22.5) / 8;
-    const errXmm = Math.round(Math.abs(game.filmOffsetX - targetX) * 32);
-    const errYmm = Math.round(Math.abs(game.filmOffsetY) * 24);
-    const alignScore = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
+    const { errXmm, errYmm, score: alignScore } = computeAlignMetrics(game.filmOffsetX - targetX, game.filmOffsetY);
     const readout = panel.querySelector("#mount-readout");
     if (readout) readout.textContent = `左右 ${errXmm}mm / 上下 ${errYmm}mm（精度 ${alignScore}%）`;
     updateMiniStatus();
@@ -5867,9 +6252,7 @@ window.addEventListener("pointermove", (e) => {
     game.screenRegX = Math.max(-0.7, Math.min(0.7, game.screenRegX + dcx * sens));
     game.screenRegY = Math.max(-0.5, Math.min(0.5, game.screenRegY + dcy * sens));
     studio.setScreenRegOffset(game.screenRegX, game.screenRegY);
-    const errXmm = Math.round(Math.abs(game.screenRegX) * 32);
-    const errYmm = Math.round(Math.abs(game.screenRegY) * 24);
-    const regScore = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
+    const { errXmm, errYmm, score: regScore } = computeAlignMetrics(game.screenRegX, game.screenRegY);
     const readout = panel.querySelector("#reg-readout");
     if (readout) readout.textContent = `左右 ${errXmm}mm / 上下 ${errYmm}mm（精度 ${regScore}%）`;
     updateMiniStatus();
@@ -5880,6 +6263,27 @@ window.addEventListener("pointermove", (e) => {
 });
 
 window.addEventListener("pointerup", (e) => {
+  if (game.filmFlipDragging) {
+    game.filmFlipDragging = false;
+    game.pointerDown = false;
+    canvas.style.cursor = "";
+    if ((game.filmFlipProgress || 0) >= 0.55) {
+      animateFilmFlipTo(1, completeFilmFlip);
+    } else {
+      animateFilmFlipTo(0, () => {
+        studio.setMountFilmState({
+          visible: true,
+          offsetX: 0,
+          offsetY: 0,
+          taped: false,
+          flipProgress: 0,
+          showFlipHandle: true,
+          showFlipHand: false,
+        });
+      });
+    }
+    return;
+  }
   if (
     game.sqClickDown &&
     game.step === "print" &&
@@ -5949,9 +6353,25 @@ window.addEventListener("pointerup", (e) => {
 function confirmScreenReg() {
   const errXmm = Math.round(Math.abs(game.screenRegX) * 32);
   const errYmm = Math.round(Math.abs(game.screenRegY) * 24);
-  game.screenRegScore = Math.max(40, Math.min(100, 100 - errXmm * 4 - errYmm * 2));
+  if (!game.designBidirectionalSymmetry) {
+    game.designBidirectionalSymmetry = detectCanvasBidirectionalSymmetry(game.rasterCanvas || game.stencilCanvas);
+  }
+  const sym = game.designBidirectionalSymmetry;
+  const regEval = evaluateScreenRegScore({
+    errXmm,
+    errYmm,
+    isInverted180: game.screenInverted180,
+    isBothSymmetric: Boolean(sym?.isBothSymmetric),
+  });
+  game.screenRegScore = regEval.totalScore;
+  game.screenRegOrientationResult = regEval;
   studio.setScreenArmDown(false);
-  playStepClearEffect("版の位置合わせ完了！", () => {
+  const fxLabel = regEval.symmetryExempt
+    ? `版の位置合わせ完了！（上下左右対称・精度 ${regEval.totalScore}%）`
+    : regEval.orientationOk
+      ? `版の位置＆向き合わせ完了！（精度 ${regEval.totalScore}%）`
+      : `位置合わせ完了（⚠ 版が上下逆でなく減点 -${regEval.orientationPenalty}点）`;
+  playStepClearEffect(fxLabel, () => {
     game.printSubstep = "glue";
     drawPrintSubstep();
   });
@@ -6100,6 +6520,13 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (game.step === "emulsion" && game.mountSubstep === "tape") {
+    if (!game.filmFlipped) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        animateFilmFlipTo(1, completeFilmFlip);
+      }
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       confirmFilmMount();
@@ -6243,6 +6670,14 @@ window.addEventListener("keydown", (e) => {
     }
   }
 
+  if (game.step === "print" && game.printSubstep === "squeegee" && game.sqInspecting && !game.sqViewingScreen) {
+    if (e.key === "Enter" && !e.repeat && game.printIssues?.faded) {
+      e.preventDefault();
+      startFadedReprintStroke();
+      return;
+    }
+  }
+
   if (game.step === "print" && game.printSubstep === "squeegee" && !game.sqInspecting) {
     if (e.key.toLowerCase() === "f" && !e.repeat && game.strokeNum === 1 && game.squeegeeMaxV === 0) {
       e.preventDefault();
@@ -6254,6 +6689,11 @@ window.addEventListener("keydown", (e) => {
   if (game.step !== "print") return;
 
   if (game.printSubstep === "reg") {
+    if ((e.key === "r" || e.key === "R") && !e.repeat) {
+      e.preventDefault();
+      toggleScreenOrientation180();
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       confirmScreenReg();
@@ -6592,6 +7032,7 @@ const devTools = createDevTools({
   goToStep,
   showTitleOverlay,
   redrawScreenMeshClogOverlay,
+  syncPressPlateOrientation,
   redrawGarmentWithIssues,
   renderSqueegeeStageUI,
   updateToolSwitchBar,
@@ -6662,6 +7103,109 @@ btnReadyNext.addEventListener("click", () => {
 });
 btnFlipSquareX.addEventListener("click", flipCarpenterSquareX);
 btnFlipSquareY.addEventListener("click", flipCarpenterSquareY);
+function scheduleRegFlipAutoShrink() {
+  const guideWrap = document.getElementById("reg-flip-guide-wrap");
+  if (!regFlipPanel || !guideWrap) return;
+  if (game._regFlipShrinkTimer) {
+    clearTimeout(game._regFlipShrinkTimer);
+    game._regFlipShrinkTimer = null;
+  }
+  game._regFlipShrinkTimer = setTimeout(() => {
+    game._regFlipShrinkTimer = null;
+    if (
+      regFlipPanel &&
+      !regFlipPanel.classList.contains("hidden") &&
+      !game._regFlipHovered
+    ) {
+      guideWrap.classList.add("is-docked");
+    }
+  }, 10000);
+}
+
+const regFlipGuideWrapEl = document.getElementById("reg-flip-guide-wrap");
+if (regFlipPanel && regFlipGuideWrapEl) {
+  const expandRegFlip = () => {
+    if (performance.now() < (game._regFlipSuppressExpandUntil || 0)) return;
+    game._regFlipHovered = true;
+    if (game._regFlipShrinkTimer) {
+      clearTimeout(game._regFlipShrinkTimer);
+      game._regFlipShrinkTimer = null;
+    }
+    regFlipGuideWrapEl.classList.remove("is-docked");
+  };
+  const leaveRegFlip = () => {
+    game._regFlipHovered = false;
+    if (!regFlipPanel.classList.contains("hidden")) {
+      scheduleRegFlipAutoShrink();
+    }
+  };
+  regFlipGuideWrapEl.addEventListener("mouseenter", expandRegFlip);
+  regFlipGuideWrapEl.addEventListener("focusin", expandRegFlip);
+  regFlipGuideWrapEl.addEventListener("mouseleave", leaveRegFlip);
+  regFlipGuideWrapEl.addEventListener("focusout", (e) => {
+    if (!regFlipGuideWrapEl.contains(e.relatedTarget)) leaveRegFlip();
+  });
+  const btnRegSideClose = document.getElementById("btn-reg-side-close");
+  if (btnRegSideClose) {
+    btnRegSideClose.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (game._regFlipShrinkTimer) {
+        clearTimeout(game._regFlipShrinkTimer);
+        game._regFlipShrinkTimer = null;
+      }
+      game._regFlipHovered = false;
+      game._regFlipSuppressExpandUntil = performance.now() + 450;
+      regFlipGuideWrapEl.classList.add("is-docked");
+      btnRegSideClose.blur();
+    });
+  }
+}
+
+if (btnRegSideFlip) {
+  btnRegSideFlip.addEventListener("click", () => {
+    if (game.step !== "print" || game.printSubstep !== "reg") return;
+    toggleScreenOrientation180();
+  });
+}
+
+// Click-to-zoom lightbox for instructional diagrams (.reg-flip-diagram)
+function closeDiagramLightbox() {
+  document.querySelector?.(".diagram-lightbox")?.remove();
+}
+function openDiagramLightbox(src, alt) {
+  closeDiagramLightbox();
+  const overlay = document.createElement("div");
+  overlay.className = "diagram-lightbox";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.innerHTML = `
+    <div class="diagram-lightbox-inner">
+      <button class="diagram-lightbox-close" type="button" aria-label="閉じる">×</button>
+      <img src="${src}" alt="${alt || "図解拡大"}" />
+      <div class="diagram-lightbox-caption">${alt || ""}（クリックまたは Esc で閉じる）</div>
+    </div>
+  `;
+  overlay.addEventListener("click", (ev) => {
+    if (ev.target === overlay || ev.target.closest(".diagram-lightbox-close")) {
+      closeDiagramLightbox();
+    }
+  });
+  document.body.appendChild(overlay);
+}
+window.addEventListener("click", (e) => {
+  const fig = e.target?.closest?.(".reg-flip-diagram");
+  if (!fig) return;
+  const img = fig.querySelector("img");
+  if (!img) return;
+  e.stopPropagation();
+  openDiagramLightbox(img.getAttribute("src"), img.getAttribute("alt"));
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.querySelector?.(".diagram-lightbox")) {
+    e.preventDefault();
+    closeDiagramLightbox();
+  }
+});
 btnRunTutorial.addEventListener("click", () => {
   if (tutOverlay && !tutOverlay.classList.contains("hidden")) {
     closeStageTutorial(false);
@@ -6954,6 +7498,7 @@ const studioManagerModal = createStudioManagerModal({
       "tool-switch-bar",
       "stage-ready-banner",
       "squeegee-hud",
+      "reg-flip-panel",
     ];
     studioManagerPrevVis = {};
     for (const id of bgIds) {
@@ -6988,6 +7533,7 @@ if (btnOpenStudioManager) {
   });
 }
 
+setAppLoadingProgress(82, "案件メニューを準備中...");
 hydrateIcons(document);
 if (typeof initKeycapEnhancer === "function") initKeycapEnhancer();
 renderOrderSelection();
@@ -6997,3 +7543,4 @@ renderStudioBudgetUI();
 studio.setPaused?.(true);
 initLocalDevTools();
 showTitleOverlay();
+dismissAppLoadingScreen();

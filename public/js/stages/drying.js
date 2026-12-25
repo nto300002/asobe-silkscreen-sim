@@ -46,6 +46,7 @@ export function renderDryingStage(deps) {
     setHandlers,
   } = deps;
   const o = game.order;
+  studio.setScreenArmDown(false);
   const allowTryAll = devTestActive || game.tutorialMode;
   const inkProf = getInkDensityProfile();
   const allowedDryers = getAvailableDryers(o);

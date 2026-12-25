@@ -15,6 +15,7 @@ export function renderResultStage({
   loadStudioReputation,
   saveStudioReputation,
   getReputationRank,
+  getReputationTierInfo,
   renderReputationUI,
   computeHourlyWageStats,
   formatRealTimeJp,
@@ -103,22 +104,32 @@ export function renderResultStage({
     </div>
 
     <div class="card-box" style="border-color:${repInfo.isTutorial ? "rgba(56,189,248,0.5)" : passedTarget ? "rgba(74,222,128,0.55)" : "rgba(248,113,113,0.55)"};">
+      ${(() => {
+        const prevTier = typeof getReputationTierInfo === "function" ? getReputationTierInfo(repInfo.prevRep) : null;
+        const nextTier = typeof getReputationTierInfo === "function" ? getReputationTierInfo(repInfo.nextRep) : null;
+        const rankedUp = prevTier && nextTier && nextTier.level > prevTier.level;
+        const barPct = nextTier ? nextTier.pct : Math.min(100, repInfo.nextRep);
+        const capStr = nextTier ? (nextTier.isMax ? `${nextTier.max} (MAX)` : `${nextTier.next}`) : "1000";
+        return `
       <div class="meter-label">
         <span>⭐ 工房の評判ゲージ（目標 ${targetScore}点 vs 査定 ${totalScore}点）</span>
         <strong style="color:${repInfo.isTutorial ? "#7dd3fc" : repInfo.repDelta >= 0 ? "#4ade80" : "#f87171"};">
-          ${repInfo.isTutorial ? `${repInfo.nextRep} / 100（変動なし）` : `${repInfo.prevRep} → ${repInfo.nextRep} (${repInfo.repDelta >= 0 ? `+${repInfo.repDelta}` : repInfo.repDelta})`}
+          ${repInfo.isTutorial ? `${repInfo.nextRep} / ${capStr}（変動なし）` : `${repInfo.prevRep} → ${repInfo.nextRep} / ${capStr} (${repInfo.repDelta >= 0 ? `+${repInfo.repDelta}` : repInfo.repDelta})`}
         </strong>
       </div>
-      <div class="rep-track"><div class="rep-fill" style="width:${repInfo.nextRep}%;"></div></div>
-      <div style="font-size:11.5px;color:${repInfo.isTutorial ? "#bae6fd" : passedTarget ? "#86efac" : "#fca5a5"};margin-top:4px;font-weight:700;">
+      <div class="rep-track"><div class="rep-fill" style="width:${barPct}%;"></div></div>
+      <div style="font-size:11.5px;color:${repInfo.isTutorial ? "#bae6fd" : rankedUp ? "#fde047" : passedTarget ? "#86efac" : "#fca5a5"};margin-top:4px;font-weight:700;">
         ${
           repInfo.isTutorial
             ? `🔰 チュートリアルモードのため、評判ゲージは増減しません（現在：${getReputationRank(repInfo.nextRep)}）`
-            : passedTarget
-              ? `🎉 目標スコア（${targetScore}点）を上回り、工房の評判が上がりました！（現在：${getReputationRank(repInfo.nextRep)}）`
-              : `📉 目標スコア（${targetScore}点）に届かず、工房の評判が下がりました…（現在：${getReputationRank(repInfo.nextRep)}）`
+            : rankedUp
+              ? `🏆 ランクアップ！「${getReputationRank(repInfo.nextRep)}」に昇格しました！${nextTier.isMax ? "（最高ランク到達！）" : `（次まであと ${nextTier.remaining} pt）`}`
+              : passedTarget
+                ? `🎉 目標スコア（${targetScore}点）を上回り、工房の評判が上がりました！（現在：${getReputationRank(repInfo.nextRep)}${nextTier && !nextTier.isMax ? `・次まであと ${nextTier.remaining} pt` : ""}）`
+                : `📉 目標スコア（${targetScore}点）に届かず、工房の評判が下がりました…（現在：${getReputationRank(repInfo.nextRep)}）`
         }
-      </div>
+      </div>`;
+      })()}
     </div>
 
     <div class="card-box">

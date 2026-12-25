@@ -20,8 +20,97 @@
     <link rel="modulepreload" href="/js/orders.js" />
     <link rel="modulepreload" href="/js/artwork.js" />
     <link rel="modulepreload" href="/js/audio.js" />
+    <link rel="modulepreload" href="/js/economy.js" />
+    <link rel="modulepreload" href="/js/dtfRules.js" />
+    <link rel="modulepreload" href="/js/staffJobs.js" />
+    <link rel="modulepreload" href="/js/scene/studioStaff.js" />
+    <link rel="modulepreload" href="/js/scene/studioTheme.js" />
+    <link rel="modulepreload" href="/js/scene/props/sprayHand.js" />
+    <link rel="modulepreload" href="/js/scene/stations/rotaryPress.js" />
+    <style>
+      #app-loading-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: radial-gradient(circle at 50% 38%, #172540 0%, #0b1120 72%);
+        color: #f8fafc;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Hiragino Sans", sans-serif;
+        transition: opacity 0.36s ease, visibility 0.36s ease;
+      }
+      #app-loading-screen.is-loaded {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .app-loading-icon {
+        width: 58px;
+        height: 58px;
+        border-radius: 16px;
+        background: rgba(251, 191, 36, 0.14);
+        border: 1.5px solid rgba(251, 191, 36, 0.55);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 28px rgba(251, 191, 36, 0.22);
+      }
+      .app-loading-squeegee {
+        animation: appLoadSweep 1.3s ease-in-out infinite;
+      }
+      @keyframes appLoadSweep {
+        0%, 100% { transform: translateY(-5px); }
+        50% { transform: translateY(6px); }
+      }
+      .app-loading-title {
+        font-size: 18px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        color: #f8fafc;
+      }
+      .app-loading-track {
+        width: min(280px, 76vw);
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+        border: 1px solid rgba(148, 163, 184, 0.24);
+      }
+      .app-loading-bar {
+        width: 18%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #f59e0b, #fbbf24, #4ade80);
+        transition: width 0.25s ease;
+      }
+      .app-loading-status {
+        font-size: 12px;
+        font-weight: 700;
+        color: #94a3b8;
+      }
+    </style>
   </head>
   <body>
+    <div id="app-loading-screen" role="status" aria-live="polite">
+      <div class="app-loading-icon" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="34" height="34">
+          <rect x="6" y="5" width="28" height="30" rx="3" fill="none" stroke="#94a3b8" stroke-width="2.5"/>
+          <rect x="9.5" y="8.5" width="21" height="23" rx="1.5" fill="rgba(56,189,248,0.22)"/>
+          <g class="app-loading-squeegee">
+            <rect x="9" y="16" width="22" height="5" rx="1.5" fill="#fbbf24"/>
+            <rect x="10" y="21" width="20" height="2.2" rx="1" fill="#38bdf8"/>
+          </g>
+        </svg>
+      </div>
+      <div class="app-loading-title">SILKSCREEN STUDIO 3D</div>
+      <div class="app-loading-track">
+        <div class="app-loading-bar" id="app-loading-bar"></div>
+      </div>
+      <div class="app-loading-status" id="app-loading-status">工房データを読み込み中...</div>
+    </div>
     <canvas id="studio-canvas" aria-label="3Dシルクスクリーン工房"></canvas>
 
     <!-- Top Navigation / Stepper Bar -->
@@ -73,6 +162,57 @@
     <div class="flip-square-group hidden" id="flip-square-group">
       <button class="btn btn-primary btn-sm" id="btn-flip-square-x" type="button">⇄ 左右反転 (←/→・A/D)</button>
       <button class="btn btn-primary btn-sm" id="btn-flip-square-y" type="button">⇅ 上下反転 (↑/↓・W/S)</button>
+    </div>
+
+    <!-- Right-Side Screen Orientation Flip Arrow Button (outside guide) + Auto-docking Guide Card -->
+    <div class="reg-flip-panel hidden" id="reg-flip-panel" aria-live="polite">
+      <button
+        class="reg-flip-arrow-btn"
+        id="btn-reg-side-flip"
+        type="button"
+        data-kbd-shortcut="R"
+        title="版の上下を反転 (R)"
+        aria-label="版の上下を反転 (R)"
+      >
+        <svg class="reg-flip-arrow-svg" viewBox="0 0 40 52" width="32" height="42" aria-hidden="true">
+          <path d="M20 3 L33 17 H25 V35 H33 L20 49 L7 35 H15 V17 H7 Z" fill="currentColor" stroke="rgba(15,23,42,0.45)" stroke-width="1.5" stroke-linejoin="round" />
+        </svg>
+        <span class="reg-flip-arrow-btn-kbd">(R)</span>
+      </button>
+
+      <div class="reg-flip-guide-wrap" id="reg-flip-guide-wrap">
+        <div class="reg-flip-edge-tab" aria-hidden="true">
+          <span class="reg-flip-edge-arrow">◀</span>
+          <span class="reg-flip-edge-label">版の向き</span>
+        </div>
+        <div class="reg-flip-card">
+          <div class="reg-flip-header">
+            <div class="reg-flip-eyebrow">版の向きチェック</div>
+            <button
+              class="reg-flip-close"
+              id="btn-reg-side-close"
+              type="button"
+              title="右端に隠す"
+              aria-label="版の向きチェックを隠す"
+            >×</button>
+          </div>
+          <p class="reg-flip-desc">
+            回転台は<strong>手前側が首元（襟）</strong>になるため、基本は<strong>版を上下逆向き</strong>にセットするのが正解です（上下左右対称は不問）。
+          </p>
+          <figure class="reg-flip-diagram">
+            <img
+              src="/assets/platen-orientation-guide.svg"
+              alt="プラテンへの生地セット向き図解：手前側が首元（襟）、絵柄・版は上下逆向き"
+              width="216"
+              height="148"
+            />
+          </figure>
+          <div class="reg-flip-status">
+            <span>現在の向き：</span>
+            <strong id="reg-side-orient-val">正向き（上が奥側）</strong>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Circular Stirring Direction Arrow Overlay (shown during Step 6-4 ink stirring) -->
@@ -663,6 +803,16 @@
             <div class="imp-field">
               <label>プリントするインク色</label>
               <div class="swatch-row" id="imp-ink-colors"></div>
+              <div class="imp-color-picker-row" data-no-keycap="true">
+                <input type="color" class="imp-color-input" id="imp-ink-picker" value="#1d3557" title="カラーパレットでインク色を細かく指定" aria-label="インク色を細かく指定" />
+                <input type="text" class="imp-hex-input" id="imp-ink-hex-input" value="#1D3557" maxlength="7" spellcheck="false" aria-label="HEXカラーコード" />
+                <input type="text" class="imp-name-input" id="imp-ink-name-input" placeholder="色名（任意）" maxlength="14" aria-label="オリジナルカラー名" />
+                <button class="btn btn-uv btn-sm" id="btn-imp-save-color" type="button">+ 保存</button>
+              </div>
+              <div class="imp-saved-colors-wrap hidden" id="imp-saved-colors-wrap" data-no-keycap="true">
+                <div class="imp-saved-label">保存したオリジナルカラー（クリックで選択）</div>
+                <div class="swatch-row imp-saved-swatch-row" id="imp-saved-colors"></div>
+              </div>
             </div>
 
             <button class="btn btn-ok btn-full" id="btn-start-custom-craft" type="button" disabled style="margin-top:auto;">
