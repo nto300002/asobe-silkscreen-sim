@@ -183,6 +183,12 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
   const dtfControllerCode = fs.readFileSync(path.join(ROOT, "public/js/stages/dtfController.js"), "utf8");
   const devToolsCode = fs.readFileSync(path.join(ROOT, "public/js/devTools.js"), "utf8");
   const collectionModalCode = fs.readFileSync(path.join(ROOT, "public/js/collectionModal.js"), "utf8");
+  const economyCode = fs.readFileSync(path.join(ROOT, "public/js/economy.js"), "utf8");
+  const staffJobsCode = fs.readFileSync(path.join(ROOT, "public/js/staffJobs.js"), "utf8");
+  const studioManagerCode = fs.readFileSync(path.join(ROOT, "public/js/components/studioManagerModal.js"), "utf8");
+  const staffMonitorCode = fs.readFileSync(path.join(ROOT, "public/js/components/staffMonitorBar.js"), "utf8");
+  const orderLotModalCode = fs.readFileSync(path.join(ROOT, "public/js/components/orderLotModal.js"), "utf8");
+  const massProductionCode = fs.readFileSync(path.join(ROOT, "public/js/stages/massProduction.js"), "utf8");
   vm.runInNewContext(
     '"use strict";\n' +
       stripModuleLines(audioCode) +
@@ -200,6 +206,18 @@ function runAppBoot(hostname, { throwWebGL = false } = {}) {
       stripModuleLines(devToolsCode) +
       "\n" +
       stripModuleLines(collectionModalCode) +
+      "\n" +
+      stripModuleLines(economyCode) +
+      "\n" +
+      stripModuleLines(staffJobsCode) +
+      "\n" +
+      stripModuleLines(studioManagerCode) +
+      "\n" +
+      stripModuleLines(staffMonitorCode) +
+      "\n" +
+      stripModuleLines(orderLotModalCode) +
+      "\n" +
+      stripModuleLines(massProductionCode) +
       "\n" +
       stripModuleLines(appCode),
     sandbox,
@@ -231,7 +249,12 @@ test("All public/js/*.js, components/*.js, stages/*.js, and scene/*/*.js files p
 });
 
 test("Every relative named ES module import matches an actual export", () => {
-  const dirs = [path.join(ROOT, "public/js"), path.join(ROOT, "public/js/components")];
+  const dirs = [
+    path.join(ROOT, "public/js"),
+    path.join(ROOT, "public/js/components"),
+    path.join(ROOT, "public/js/stages"),
+    path.join(ROOT, "public/js/scene"),
+  ];
   const files = dirs.flatMap((d) =>
     fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith(".js")).map((f) => path.join(d, f)) : []
   );
@@ -270,6 +293,8 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
   const touchHandCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/props/touchHand.js"), "utf8"));
   const garmentDressCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garmentDress.js"), "utf8"));
   const tshirtMeshCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/garments/tshirtMesh.js"), "utf8"));
+  const studioThemeCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/studioTheme.js"), "utf8"));
+  const studioStaffCode = stripModuleLines(fs.readFileSync(path.join(ROOT, "public/js/scene/studioStaff.js"), "utf8"));
   const noop = () => {};
   const mockCtx = new Proxy(
     {},
@@ -369,6 +394,8 @@ test("Real StudioScene constructor in public/js/scene.js executes without throwi
       '"use strict";\n' +
         [
           tshirtMeshCode,
+          studioThemeCode,
+          studioStaffCode,
           garmentDressCode,
           sprayHandCode,
           heatPressCode,
@@ -451,4 +478,84 @@ test("Spec-DSL specs/title-entry.spec.json exists and declares 10 required order
   const spec = JSON.parse(fs.readFileSync(SPEC_PATH, "utf8"));
   assert.equal(spec.id, "title-entry");
   assert.deepEqual(spec.types.OrderId.values, REQUIRED_ORDER_IDS);
+});
+
+test("Regression: keycapIcons.js never converts numeric counts like (1)/(2) on filter chips or non-shortcut buttons", async () => {
+  const { hydrateKeycaps } = await import("../public/js/components/keycapIcons.js");
+  function makeMockNode(tag, { id = "", classes = [], text = "", inShortcutScope = false, noKeycap = false } = {}) {
+    const childNodes = [];
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      id,
+      classList: { contains: (c) => classes.includes(c) },
+      childNodes,
+      dataset: {},
+      attributes: {},
+      setAttribute(k, v) {
+        this.attributes[k] = v;
+      },
+      matches: () => true,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      closest: (sel) => {
+        if (noKeycap && sel.includes("data-no-keycap")) return el;
+        if (classes.includes("order-filter-chip") && sel.includes(".order-filter-chip")) return el;
+        if (inShortcutScope && sel.includes("#tool-switch-bar")) return el;
+        return null;
+      },
+      replaceChild(frag, oldNode) {
+        const idx = childNodes.indexOf(oldNode);
+        if (idx >= 0) childNodes.splice(idx, 1, ...frag.children);
+      },
+      appendChild(n) {
+        childNodes.push(n);
+        return n;
+      },
+    };
+    if (text) childNodes.push({ nodeType: 3, nodeValue: text, parentNode: el });
+    return el;
+  }
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createDocumentFragment() {
+      const f = {
+        isFragment: true,
+        children: [],
+        appendChild(c) {
+          if (c?.isFragment) this.children.push(...c.children);
+          else this.children.push(c);
+          return c;
+        },
+      };
+      return f;
+    },
+    createTextNode(t) {
+      return { nodeType: 3, nodeValue: t };
+    },
+    createElement(tag) {
+      return makeMockNode(tag);
+    },
+  };
+  try {
+    const filterChip = makeMockNode("button", { classes: ["order-filter-chip"], text: "トート (2)", noKeycap: true });
+    const genericCountBtn = makeMockNode("button", { text: "エプロン (1)" });
+    const toolShortcutBtn = makeMockNode("button", { id: "ts-pd-touch", text: "手で確認 (1)", inShortcutScope: true });
+
+    hydrateKeycaps(filterChip);
+    hydrateKeycaps(genericCountBtn);
+    hydrateKeycaps(toolShortcutBtn);
+
+    assert.equal(filterChip.childNodes.length, 1);
+    assert.equal(filterChip.childNodes[0].nodeValue, "トート (2)");
+    assert.equal(genericCountBtn.childNodes.length, 1);
+    assert.equal(genericCountBtn.childNodes[0].nodeValue, "エプロン (1)");
+    assert.ok(
+      toolShortcutBtn.childNodes.some((n) => n.tagName === "KBD" && n.dataset.kbdKey === "1"),
+      "In-game shortcut button inside #tool-switch-bar must still render 3D keycap for (1)"
+    );
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });

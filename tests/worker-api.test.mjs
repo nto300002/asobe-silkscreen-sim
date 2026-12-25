@@ -643,3 +643,49 @@ test("PATCH /api/me clamps preferences.reputation to [0, 100] and isolates per u
   assert.equal(meA.user.preferences.reputation, 100);
   assert.equal(meB.user.preferences.reputation, 0);
 });
+
+test("PATCH /api/me persists and sanitizes preferences.studioEconomy", async () => {
+  const db = createMockDB();
+  const env = { DB: db, AUTH_MODE: "mock" };
+
+  const loginRes = await worker.fetch(
+    new Request("http://localhost:8787/api/auth/dev-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "user_a" }),
+    }),
+    env
+  );
+  const cookie = extractCookiePair(loginRes, "ss_session");
+
+  const patchRes = await worker.fetch(
+    new Request("http://localhost:8787/api/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        preferences: {
+          studioEconomy: {
+            budget: -5000,
+            lifetimeProfit: 120000,
+            scaleLevel: 99,
+            activeTheme: "brick",
+            ownedThemes: ["garage", "brick", "invalid_theme"],
+            ownedDecor: ["plants", "hack_prop"],
+            enabledDecor: ["plants", "neon_sign"],
+          },
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(patchRes.status, 200);
+  const patched = await patchRes.json();
+  const eco = patched.user.preferences.studioEconomy;
+  assert.equal(eco.budget, 0);
+  assert.equal(eco.lifetimeProfit, 120000);
+  assert.equal(eco.scaleLevel, 5);
+  assert.equal(eco.activeTheme, "brick");
+  assert.deepEqual(eco.ownedThemes, ["garage", "brick"]);
+  assert.deepEqual(eco.ownedDecor, ["plants"]);
+  assert.deepEqual(eco.enabledDecor, ["plants"]);
+});

@@ -15,6 +15,8 @@ import { buildConveyorDryer, redrawConveyorSwitchPanel } from "./scene/stations/
 import { buildPackingStation, updateOppBagMesh } from "./scene/stations/packing.js";
 import { createDtfLineStation, redrawDtfHmiCanvas, drawDtfNozzleCheckCanvas } from "./scene/stations/dtfLine.js";
 import { createTouchCheckHand, createPeelPinchHand } from "./scene/props/touchHand.js";
+import { buildStudioThemeAndDecor, applyStudioAppearance } from "./scene/studioTheme.js";
+import { buildStudioStaffAvatars, applyStudioStaffVisibility, updateStudioStaffAnimation, applyStaffSpectatePose } from "./scene/studioStaff.js";
 
 const TEX_SIZE = 512;
 
@@ -128,6 +130,7 @@ export class StudioScene {
 
     this._buildLights();
     this._buildRoom();
+    buildStudioThemeAndDecor.call(this);
     this._buildDeskStation();
     this._buildExposureStation();
     this._buildRagWashStation();
@@ -140,6 +143,7 @@ export class StudioScene {
     this._buildPackingStation();
     this._buildDtfLineStation();
     this._buildShowcase();
+    this.studioStaffRig = buildStudioStaffAvatars(this.scene);
 
     this.resetPlatenTexture(0);
     this.resetMeshTexture("raw");
@@ -165,9 +169,11 @@ export class StudioScene {
 
   _buildLights() {
     const hemi = new THREE.HemisphereLight(0xffffff, 0x8a95a5, 1.28);
+    this.roomHemiLight = hemi;
     this.scene.add(hemi);
 
     const key = new THREE.DirectionalLight(0xfffaf2, 1.4);
+    this.roomKeyLight = key;
     key.position.set(5, 11, 7);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -223,6 +229,7 @@ export class StudioScene {
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
+    this.roomFloor = floor;
     this.scene.add(floor);
 
     const wall = new THREE.Mesh(
@@ -231,6 +238,7 @@ export class StudioScene {
     );
     wall.position.set(1, 6, -3.6);
     wall.receiveShadow = true;
+    this.roomWall = wall;
     this.scene.add(wall);
 
     // Back wooden workbench (for lightbox, UV box, and rag-wash area)
@@ -2788,7 +2796,7 @@ export class StudioScene {
       if (this.plateDryer) this.plateDryer.visible = false;
       if (this.plateDryerWind) this.plateDryerWind.visible = false;
     }
-    this.squeegee.visible = station === "press_print";
+    this.squeegee.visible = station === "press_print" || station === "staff_spectate";
     this.spatula.visible =
       station === "cleanup_scrape" || station === "press_ink" || station === "press_ink_stir";
     if (station !== "press_ink" && station !== "press_ink_stir") {
@@ -2823,13 +2831,13 @@ export class StudioScene {
       this.conveyorGarment.visible = false;
       this.setConveyorSwitches({ power: false, belt: false, heat: false });
     }
-    if (station !== "dry_flash") {
+    if (station !== "dry_flash" && station !== "staff_spectate") {
       this.state.flashOverPlaten = false;
     }
     // Keep Stand Flash Dryer & Heat Press out of unrelated close-up views so equipment never blocks cameras
     if (this.standFlashGroup) {
       this.standFlashGroup.visible =
-        station === "dry_flash" || station === "overview" || station === "showcase";
+        station === "dry_flash" || station === "staff_spectate" || station === "overview" || station === "showcase";
     }
     if (this.heatPressGroup) {
       this.heatPressGroup.visible =
@@ -2845,6 +2853,7 @@ export class StudioScene {
       station === "press_ink_stir" ||
       station === "press_print" ||
       station === "press_inspect_screen" ||
+      station === "staff_spectate" ||
       station === "cleanup_scrape" ||
       station === "dry_hairdryer" ||
       station === "dry_heatgun";
@@ -2853,6 +2862,7 @@ export class StudioScene {
 
     const presets = {
       overview: { pos: [1.4, 4.7, 9.2], target: [1.4, 1.4, 0.6] },
+      customize: { pos: [-1.4, 4.2, 10.8], target: [0.4, 2.05, -1.2] },
       desk: { pos: [-5.4, 2.05, 0.55], target: [-5.4, 1.85, -1.75] },
       film_mark: { pos: [0.3, 3.45, -0.55], target: [0.3, 1.16, -1.35] },
       film_tape: { pos: [0.3, 3.45, -0.55], target: [0.3, 1.16, -1.35] },
@@ -2869,6 +2879,7 @@ export class StudioScene {
       press_ink: { pos: [2.05, 3.35, 3.95], target: [2.1, 1.38, 2.2] },
       press_ink_stir: { pos: [2.4 + INK_JAR_LOCAL.x, 2.22, 1.25 + INK_JAR_LOCAL.z + 0.68], target: [2.4 + INK_JAR_LOCAL.x, 1.34, 1.25 + INK_JAR_LOCAL.z] },
       press_print: { pos: [2.4, 3.5, 4.1], target: [2.4, 1.35, 2.4] },
+      staff_spectate: { pos: [2.35, 3.18, 6.25], target: [2.65, 1.38, 2.35] },
       press_inspect_screen: { pos: [2.4, 3.32, 3.65], target: [2.4, 1.4, 2.38] },
       dry_hairdryer: { pos: [2.4, 3.2, 4.6], target: [2.4, 1.45, 2.4] },
       dry_heatgun: { pos: [2.4, 3.2, 4.6], target: [2.4, 1.45, 2.4] },
@@ -3707,6 +3718,117 @@ export class StudioScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
+  setStudioAppearance(cfg) {
+    applyStudioAppearance.call(this, cfg);
+    if (cfg && Array.isArray(cfg.staff)) {
+      applyStudioStaffVisibility(this.studioStaffRig, cfg.staff, cfg.busyStaffIds || []);
+    }
+  }
+
+  setStaffSpectateJobState(jobState) {
+    if (!jobState) {
+      this.state.staffArmAngle = null;
+      applyStaffSpectatePose(this.studioStaffRig, null, null);
+      this.setFlashOverPlaten?.(false);
+      this.setDryerAnimation?.(null, 0);
+      if (this.spatula) this.spatula.visible = false;
+      if (this.spatulaInkBlob) this.spatulaInkBlob.visible = false;
+      return;
+    }
+    this.setGarmentOnPlaten?.(true);
+    const ph = jobState.phase || "SET_GARMENT";
+    const p = Math.max(0, Math.min(1, Number(jobState.phaseProgress) || 0));
+
+    // Synchronize screen arm angle 1:1 with phaseProgress during ARM_DOWN & ARM_UP so hands and frame move together!
+    let armAngle = -0.82;
+    if (ph === "PLACE_INK" || ph === "SQUEEGEE_PULL") armAngle = 0;
+    else if (ph === "ARM_DOWN") armAngle = -0.82 * (1 - p);
+    else if (ph === "ARM_UP") armAngle = -0.82 * p;
+    this.state.staffArmAngle = armAngle;
+    if (this.screenArmPivot) this.screenArmPivot.rotation.x = armAngle;
+
+    if (ph === "PLACE_INK") {
+      this.setScreenArmDown?.(true);
+      if (p < 0.45) {
+        this.setSpatulaStir?.((p / 0.45) * Math.PI * 10);
+        this.setInkBead?.(false, 0);
+      } else if (p < 0.72) {
+        const cp = (p - 0.45) / 0.27;
+        if (this.spatula) {
+          this.spatula.visible = true;
+          this.spatula.position.set(
+            INK_JAR_LOCAL.x + (0.0 - INK_JAR_LOCAL.x) * cp,
+            1.42 + Math.sin(cp * Math.PI) * 0.34,
+            INK_JAR_LOCAL.z + (0.76 - INK_JAR_LOCAL.z) * cp
+          );
+          this.spatula.rotation.set(-Math.PI * 0.35, 0, 0);
+        }
+        if (this.spatulaInkBlob) this.spatulaInkBlob.visible = true;
+        this.setInkBead?.(false, 0);
+      } else {
+        const dp = (p - 0.72) / 0.28;
+        this.setSpatulaInkEdge?.(0.15 + dp * 0.7, true);
+        this.setInkBead?.(true, dp);
+      }
+    } else {
+      if (this.spatula) this.spatula.visible = false;
+      if (this.spatulaInkBlob) this.spatulaInkBlob.visible = false;
+      this.setInkBead?.(Boolean(jobState.inkPlaced), 1.0);
+      this.setScreenArmDown?.(armAngle > -0.1);
+    }
+
+    if (ph === "SQUEEGEE_PULL") {
+      if (this.squeegee) this.squeegee.visible = true;
+      this.setSqueegeeProgress?.(jobState.squeegeeNormY || 0);
+    } else if (this.squeegee) {
+      this.squeegee.visible = false;
+    }
+
+    if (jobState.flashDryerActive) {
+      this.setScreenArmDown?.(false);
+      this.setFlashOverPlaten?.(true);
+      this.setDryerAnimation?.("flash", p);
+    } else {
+      this.setFlashOverPlaten?.(false);
+      this.setDryerAnimation?.(null, 0);
+    }
+
+    // Compute exact world grip coordinates for IK hand locking! (rotaryGroup is at x=2.4, z=1.25)
+    const toolTargets = {};
+    if (ph === "PLACE_INK" && this.spatula) {
+      const handleOffsetY = p < 0.45 ? 0.16 : 0.08;
+      toolTargets.spatulaGrip = {
+        x: 2.4 + (this.spatula.position?.x || 0),
+        y: (this.spatula.position?.y || 1.45) + handleOffsetY,
+        z: 1.25 + (this.spatula.position?.z || 0.95),
+      };
+    }
+    if (ph === "SQUEEGEE_PULL" && this.squeegee) {
+      const sqZ = 1.25 + (this.squeegee.position?.z ?? 0.73);
+      const sqY = (this.squeegee.position?.y ?? 1.48) + 0.07;
+      toolTargets.squeegeeLeft = { x: 2.08, y: sqY, z: sqZ };
+      toolTargets.squeegeeRight = { x: 2.72, y: sqY, z: sqZ };
+    }
+    if (ph === "ARM_DOWN" || ph === "ARM_UP") {
+      // Exact world position of front frame side-handles rotating around screenArmPivot (2.4, 1.38, 1.53), radius 1.42
+      const lift = -armAngle;
+      const fY = 1.38 + Math.sin(lift) * 1.42;
+      const fZ = 1.53 + Math.cos(lift) * 1.42;
+      toolTargets.frameLeft = { x: 1.88, y: fY, z: fZ };
+      toolTargets.frameRight = { x: 2.92, y: fY, z: fZ };
+    }
+    applyStaffSpectatePose(this.studioStaffRig, jobState, toolTargets);
+  }
+
+  setCustomizeOrbit(yawRad = 0) {
+    const clamped = Math.max(-0.85, Math.min(0.85, Number(yawRad) || 0));
+    const radius = 12.2;
+    const cx = 0.4;
+    const cz = -1.2;
+    this.desiredCamPos.set(cx + Math.sin(clamped) * radius, 4.2, cz + Math.cos(clamped) * radius);
+    this.desiredCamTarget.set(cx, 2.05, cz);
+  }
+
   setPaused(paused) {
     const next = Boolean(paused);
     if (this._paused === next) return;
@@ -3728,10 +3850,15 @@ export class StudioScene {
     this.camera.position.lerp(this.desiredCamPos, 1 - Math.exp(-5.5 * dt));
     this.camTarget.lerp(this.desiredCamTarget, 1 - Math.exp(-5.5 * dt));
     this.camera.lookAt(this.camTarget);
+    updateStudioStaffAnimation(this.studioStaffRig, t);
 
-    // Rotary press screen clamp arm animation (down = 0 flat contact, up = -0.82 raised)
-    const targetArm = this.state.armDown ? 0 : -0.82;
-    this.screenArmPivot.rotation.x += (targetArm - this.screenArmPivot.rotation.x) * Math.min(1, dt * 7);
+    // Rotary press screen clamp arm animation (down = 0 flat contact, up = -0.82 raised; 1:1 locked during staff spectate)
+    if (typeof this.state.staffArmAngle === "number") {
+      this.screenArmPivot.rotation.x = this.state.staffArmAngle;
+    } else {
+      const targetArm = this.state.armDown ? 0 : -0.82;
+      this.screenArmPivot.rotation.x += (targetArm - this.screenArmPivot.rotation.x) * Math.min(1, dt * 7);
+    }
 
     // UV exposure lid & glow
     const targetLidRot = this.state.lidClosed ? 0 : -1.52;

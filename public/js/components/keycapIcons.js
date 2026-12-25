@@ -104,9 +104,42 @@ export function createKeycapElement(keyName, opts = {}) {
   return kbd;
 }
 
-// Shortcut token regexes matched inside interactive UI controls
-const SHORTCUT_TOKEN_RE =
+// Shortcut token regexes matched inside interactive UI controls.
+// IMPORTANT: Numeric tokens (1)-(5) are ONLY enhanced inside actual shortcut-bound
+// gameplay controls (tool-switch-bar, stage-panel-body, HUDs, or [data-kbd-shortcut])
+// so numeric counts like "トート (2)" or "エプロン (1)" are NEVER mistaken for hotkeys.
+const NAMED_SHORTCUT_TOKEN_RE =
+  /([(\[]\s*(?:H|T|F|O|Esc|Enter|Space)\s*[)\]]|\(\s*←\/→・A\/D\s*\)|\(\s*↑\/↓・W\/S\s*\)|\(\s*T\s*で開閉\s*\)|•\s*F(?=[）)])|Space切替|Enter確定|\bEnter:\s*|\bH:\s*(?=詳細ガイド)|\bO:\s*(?=白枠))/g;
+
+const FULL_SHORTCUT_TOKEN_RE =
   /([(\[]\s*(?:H|T|F|O|Esc|Enter|Space|[1-5])\s*[)\]]|\(\s*←\/→・A\/D\s*\)|\(\s*↑\/↓・W\/S\s*\)|\(\s*T\s*で開閉\s*\)|•\s*F(?=[）)])|Space切替|Enter確定|\bEnter:\s*|\bH:\s*(?=詳細ガイド)|\bO:\s*(?=白枠))/g;
+
+// Containers where 1-5 number keys are genuinely bound in app.js keydown handlers.
+// Note: #stage-panel-body is intentionally EXCLUDED so numeric counts/labels inside
+// panels never get misconverted; individual shortcut buttons use [data-kbd-shortcut].
+const NUMERIC_SHORTCUT_SCOPE_SELECTOR = [
+  "[data-kbd-shortcut]",
+  "#tool-switch-bar",
+  ".tool-switch-bar",
+  ".ready-banner",
+  ".mini-status",
+  ".dtf-noguide-hud",
+  ".sq-hud",
+].join(",");
+
+// Elements/subtrees that must never receive automatic keycap icon conversion
+const SKIP_KEYCAP_SELECTOR = "[data-no-keycap], .order-filter-bar, .order-filter-chip";
+
+function shouldSkipKeycap(el) {
+  return Boolean(el && typeof el.closest === "function" && el.closest(SKIP_KEYCAP_SELECTOR));
+}
+
+function getShortcutRegexForElement(el) {
+  if (el && typeof el.closest === "function" && el.closest(NUMERIC_SHORTCUT_SCOPE_SELECTOR)) {
+    return FULL_SHORTCUT_TOKEN_RE;
+  }
+  return NAMED_SHORTCUT_TOKEN_RE;
+}
 
 // Buttons that have keyboard shortcuts bound in app.js even when no key token appears in their label
 const EXPLICIT_ID_SHORTCUTS = {
@@ -192,12 +225,14 @@ function buildFragmentForToken(token, { size = "md", accent = false } = {}) {
   return frag;
 }
 
-function enhanceElementTextNodes(el) {
+function enhanceElementTextNodes(el, rootHost = el) {
   if (!el || !el.childNodes || typeof document.createDocumentFragment !== "function") return;
-  const isShowGuideBtn = el.id === "btn-show-guide" || el.id === "btn-artisan-show-menu";
+  if (shouldSkipKeycap(el) || shouldSkipKeycap(rootHost)) return;
+  const tokenRe = getShortcutRegexForElement(rootHost);
+  const isShowGuideBtn = rootHost.id === "btn-show-guide" || rootHost.id === "btn-artisan-show-menu";
   const opts = isShowGuideBtn
     ? { size: "lg", accent: false }
-    : el.classList?.contains("mini-status") || el.classList?.contains("dtf-noguide-hud")
+    : rootHost.classList?.contains("mini-status") || rootHost.classList?.contains("dtf-noguide-hud")
       ? { size: "sm", accent: false }
       : { size: "md", accent: false };
 
@@ -206,14 +241,14 @@ function enhanceElementTextNodes(el) {
   for (const node of children) {
     if (node.nodeType === 3) {
       const text = node.nodeValue || "";
-      SHORTCUT_TOKEN_RE.lastIndex = 0;
-      if (!SHORTCUT_TOKEN_RE.test(text)) continue;
-      SHORTCUT_TOKEN_RE.lastIndex = 0;
+      tokenRe.lastIndex = 0;
+      if (!tokenRe.test(text)) continue;
+      tokenRe.lastIndex = 0;
 
       const frag = document.createDocumentFragment();
       let lastIdx = 0;
       let match;
-      while ((match = SHORTCUT_TOKEN_RE.exec(text)) !== null) {
+      while ((match = tokenRe.exec(text)) !== null) {
         if (match.index > lastIdx) {
           frag.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
         }
@@ -236,20 +271,22 @@ function enhanceElementTextNodes(el) {
       node.tagName !== "SELECT"
     ) {
       // Recurse into inline child spans inside buttons/HUDs
-      enhanceElementTextNodes(node);
+      enhanceElementTextNodes(node, rootHost);
     }
   }
 }
 
 export function hydrateKeycaps(root = typeof document !== "undefined" ? document.body : null) {
   if (!root || typeof root.querySelectorAll !== "function") return;
+  if (shouldSkipKeycap(root)) return;
   if (typeof root.matches === "function" && root.matches(ENHANCE_TARGET_SELECTOR)) {
-    enhanceElementTextNodes(root);
+    enhanceElementTextNodes(root, root);
     appendExplicitKeycaps(root);
   }
   const targets = root.querySelectorAll(ENHANCE_TARGET_SELECTOR);
   for (const el of targets) {
-    enhanceElementTextNodes(el);
+    if (shouldSkipKeycap(el)) continue;
+    enhanceElementTextNodes(el, el);
     appendExplicitKeycaps(el);
   }
 }
@@ -290,11 +327,13 @@ export function initKeycapEnhancer() {
     const obs = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.type === "characterData" && m.target?.parentElement) {
-          const val = m.target.nodeValue || "";
-          SHORTCUT_TOKEN_RE.lastIndex = 0;
-          if (!SHORTCUT_TOKEN_RE.test(val)) continue;
           const host = m.target.parentElement.closest?.(ENHANCE_TARGET_SELECTOR);
-          if (host) pendingNodes.add(host);
+          if (!host || shouldSkipKeycap(host)) continue;
+          const val = m.target.nodeValue || "";
+          const re = getShortcutRegexForElement(host);
+          re.lastIndex = 0;
+          if (!re.test(val)) continue;
+          pendingNodes.add(host);
         } else if (m.type === "childList") {
           for (const added of m.addedNodes) {
             if (added.nodeType === 1 && added.tagName !== "KBD" && added.tagName !== "SVG") {

@@ -18,6 +18,7 @@ export function renderVectorStage({
   notifyStageReady,
   playStepClearEffect,
   goToStep,
+  autoTraceEnabled = false,
   setOpenPsEditorFn,
 }) {
   studio.setStation("desk");
@@ -112,6 +113,11 @@ export function renderVectorStage({
         <button class="btn btn-uv btn-full" id="btn-open-ps">
           ${editorCommitted ? "Photoshop風エディタで確認する" : "PCでPhotoshop風エディタを開く"}
         </button>
+        ${
+          autoTraceEnabled && !editorCommitted
+            ? `<button class="btn btn-ok btn-full" id="btn-auto-trace" type="button" style="margin-top:6px;">✨ オートトレース実行（自動化設備）</button>`
+            : ""
+        }
       </div>
 
       <button class="btn btn-primary btn-full" id="btn-export-film" ${editorCommitted ? "" : "disabled"}>
@@ -120,6 +126,19 @@ export function renderVectorStage({
     `;
 
     panel.querySelector("#btn-open-ps").addEventListener("click", openPsEditor);
+    panel.querySelector("#btn-auto-trace")?.addEventListener("click", () => {
+      sharpnessPct = 100;
+      regMarks = true;
+      editorCommitted = true;
+      buildFinalStencil();
+      studio.updateFilmCanvas(game.stencilCanvas, true);
+      game.scores.vector = 96;
+      setHint("オートトレース完了！フィルム出力して製版へ進めます");
+      drawPanel();
+      notifyStageReady("✨ オートトレース完了！製版へ進めます", () => {
+        playStepClearEffect("ベクター版下出力完了！", () => goToStep("emulsion"));
+      });
+    });
     panel.querySelector("#btn-export-film").addEventListener("click", () => {
       playStepClearEffect("ベクター版下出力完了！", () => goToStep("emulsion"));
     });
