@@ -5,6 +5,7 @@
  */
 
 import { computeFinalAssessment } from "../public/js/scoring.js";
+import { sanitizeStudioEconomy } from "../public/js/economy.js";
 
 const SESSION_COOKIE_NAME = "ss_session";
 const OAUTH_TX_COOKIE_NAME = "ss_oauth_tx";
@@ -671,6 +672,8 @@ async function handlePatchMe(request, env) {
         nextPrefs[key] = key === "reputation" ? clampInt(rawVal, 0, 100, 50) : rawVal;
       } else if (typeof rawVal === "string") {
         nextPrefs[key] = rawVal.slice(0, 200);
+      } else if (key === "studioEconomy" && rawVal && typeof rawVal === "object" && !Array.isArray(rawVal)) {
+        nextPrefs.studioEconomy = sanitizeStudioEconomy(rawVal);
       } else if (rawVal === null) {
         delete nextPrefs[key];
       }

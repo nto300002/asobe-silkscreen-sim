@@ -36,6 +36,8 @@ import { renderDryingStage } from "./stages/drying.js";
 import { renderQuoteStage } from "./stages/quote.js";
 import { renderVectorStage } from "./stages/vector.js";
 import { renderResultStage } from "./stages/result.js";
+import { renderMassProductionStage } from "./stages/massProduction.js";
+import { createOrderLotModal } from "./components/orderLotModal.js";
 import { computeFinalAssessment } from "./scoring.js";
 import { renderHandInkPaletteUI, renderPanelInkSelectUI } from "./inkSelect.js";
 import {
@@ -60,6 +62,17 @@ import { DEV_STAGES, createDevTools } from "./devTools.js";
 import { DTF_DEV_ORDERS } from "./dtfRules.js";
 import { createDtfTestController } from "./stages/dtfController.js";
 import { createCollectionController } from "./collectionModal.js";
+import {
+  FINAL_GOAL_LIFETIME_PROFIT,
+  loadLocalEconomy,
+  saveLocalEconomy,
+  sanitizeStudioEconomy,
+  applyProfitToEconomy,
+  countAffordableUpgrades,
+} from "./economy.js";
+import { createStudioManagerModal, showLegendGoalCelebration } from "./components/studioManagerModal.js";
+import { createStaffMonitorController } from "./components/staffMonitorBar.js";
+import { createActiveStaffJob, delegateLotToStaffLine, getBusyStaffMap } from "./staffJobs.js";
 
 const STEPS = ["quote", "vector", "emulsion", "exposure", "washout", "print", "cleanup", "result"];
 
@@ -407,6 +420,7 @@ const game = {
   seenTutorials: new Set(),
 };
 
+let studioEconomy = loadLocalEconomy();
 let studioNameSaveTimer = null;
 function syncStudioNameDisplays(name) {
   const safeName = (name || "").trim() || "アソベ印刷工房";
@@ -414,6 +428,7 @@ function syncStudioNameDisplays(name) {
   if (studioNameInput && studioNameInput.value !== safeName) studioNameInput.value = safeName;
   if (headerStudioNameText) headerStudioNameText.textContent = safeName;
   if (headerStudioNameInput && headerStudioNameInput.value !== safeName) headerStudioNameInput.value = safeName;
+  if (typeof syncStudioAppearanceNow === "function") syncStudioAppearanceNow();
 }
 function persistStudioName(rawValue, { syncInputs = true } = {}) {
   const safeName = (rawValue || "").trim() || "アソベ印刷工房";
@@ -423,6 +438,7 @@ function persistStudioName(rawValue, { syncInputs = true } = {}) {
     if (headerStudioNameInput && headerStudioNameInput.value !== safeName) headerStudioNameInput.value = safeName;
   }
   if (headerStudioNameText) headerStudioNameText.textContent = safeName;
+  if (typeof syncStudioAppearanceNow === "function") syncStudioAppearanceNow();
   localStorage.setItem("silkscreen_studio_name", safeName);
   if (authState.authenticated) {
     if (studioNameSaveTimer) clearTimeout(studioNameSaveTimer);
@@ -739,18 +755,35 @@ function updateStepper(activeStep) {
  */
 let activeOrderFilter = "all";
 let activePrintMethod = "silkscreen";
+let titlePlayMode = "normal"; // "normal" | "management" | "artisan"
 let titleArtisanSelected = false;
 
 const btnStartTutorial = document.getElementById("btn-start-tutorial");
 const tutorialModeWrap = document.getElementById("tutorial-mode-wrap");
 const btnModeNormal = document.getElementById("btn-mode-normal");
+const btnModeManagement = document.getElementById("btn-mode-management");
 const btnModeArtisan = document.getElementById("btn-mode-artisan");
 
-function setTitlePlayMode(isArtisan) {
-  titleArtisanSelected = Boolean(isArtisan);
+function setTitlePlayMode(modeOrBool) {
+  const nextMode =
+    modeOrBool === true
+      ? "artisan"
+      : modeOrBool === false
+        ? "normal"
+        : modeOrBool === "management" || modeOrBool === "artisan"
+          ? modeOrBool
+          : "normal";
+  titlePlayMode = nextMode;
+  titleArtisanSelected = nextMode === "artisan";
+  const isManagement = nextMode === "management";
+
   if (btnModeNormal) {
-    btnModeNormal.classList.toggle("active", !titleArtisanSelected);
-    btnModeNormal.setAttribute?.("aria-pressed", String(!titleArtisanSelected));
+    btnModeNormal.classList.toggle("active", nextMode === "normal");
+    btnModeNormal.setAttribute?.("aria-pressed", String(nextMode === "normal"));
+  }
+  if (btnModeManagement) {
+    btnModeManagement.classList.toggle("active", isManagement);
+    btnModeManagement.setAttribute?.("aria-pressed", String(isManagement));
   }
   if (btnModeArtisan) {
     btnModeArtisan.classList.toggle("active", titleArtisanSelected);
@@ -758,14 +791,23 @@ function setTitlePlayMode(isArtisan) {
   }
   if (orderGrid) {
     orderGrid.classList.toggle("artisan-selected", titleArtisanSelected);
+    orderGrid.classList.toggle("management-selected", isManagement);
   }
+  const mgrBtn = document.getElementById("btn-open-studio-manager");
+  if (mgrBtn) {
+    mgrBtn.classList.toggle("hidden", !isManagement);
+  }
+  renderOrderSelection();
 }
 
 if (btnModeNormal) {
-  btnModeNormal.addEventListener("click", () => setTitlePlayMode(false));
+  btnModeNormal.addEventListener("click", () => setTitlePlayMode("normal"));
+}
+if (btnModeManagement) {
+  btnModeManagement.addEventListener("click", () => setTitlePlayMode("management"));
 }
 if (btnModeArtisan) {
-  btnModeArtisan.addEventListener("click", () => setTitlePlayMode(true));
+  btnModeArtisan.addEventListener("click", () => setTitlePlayMode("artisan"));
 }
 if (btnStartTutorial) {
   btnStartTutorial.addEventListener("click", () => {
@@ -798,13 +840,45 @@ function updateOrderFilterCounts() {
   });
 }
 
-function startDtfOrderFromTitle(order, artisan = false) {
+function startDtfOrderFromTitle(
+  order,
+  artisan = false,
+  { managementMode = false, lotSize = 2, assignedStaffCount = 1, assignedStaffIds = null, staffAutoDelegate = false } = {}
+) {
   cleanupActiveStage();
+  game.managementMode = Boolean(managementMode && !artisan);
+  game.lotSize = Math.max(2, Number(lotSize) || 2);
+  game.assignedStaffCount = Math.max(1, Math.min(3, Number(assignedStaffCount) || 1));
+  game.assignedStaffIds = Array.isArray(assignedStaffIds) ? [...assignedStaffIds] : null;
+  game.staffAutoDelegate = Boolean(staffAutoDelegate && game.lotSize >= 10);
   setArtisanMode(Boolean(artisan));
   if (!artisan) setGuideHidden(false);
   if (typeof dtfCtrl !== "undefined" && dtfCtrl) {
     dtfCtrl.startDtfOrder(order, "dtf_quote");
   }
+}
+
+function buildStaffDelegateBtnHtml({ isDtf = false } = {}) {
+  if (titlePlayMode !== "management") return "";
+  const scaleLv = studioEconomy?.scaleLevel || 1;
+  const dtfOwned = Boolean(studioEconomy?.ownedAutomation?.includes("dtf_line"));
+  const unlocked = scaleLv >= 2 && (!isDtf || dtfOwned);
+  const badgeText = unlocked ? "10枚〜" : isDtf && !dtfOwned ? "要: DTF導入" : "Lv.2解放";
+  return `
+    <button
+      class="order-staff-delegate-btn ${unlocked ? "" : "is-locked"}"
+      type="button"
+      data-staff-delegate="1"
+      data-unlocked="${unlocked ? "1" : "0"}"
+      data-lock-tab="${isDtf && !dtfOwned ? "automation" : "scale"}"
+      data-no-keycap="true"
+      title="${unlocked ? "小ロット以降の自動印刷＆スタッフ配置人数を選択" : "工房レベルを上げるとスタッフにお任せが解放されます"}"
+    >
+      ${uiIcon(unlocked ? "users" : "lock", 13)}
+      <span>スタッフにお任せ</span>
+      <span class="order-staff-delegate-badge">${badgeText}</span>
+    </button>
+  `;
 }
 
 function renderOrderSelection(filter = activeOrderFilter) {
@@ -835,9 +909,10 @@ function renderOrderSelection(filter = activeOrderFilter) {
       card.innerHTML = `
         <div class="order-head">
           <div class="order-avatar is-dtf">${orderAvatarIcon(order)}</div>
-          <div>
+          <div class="order-head-main">
             <div class="order-title">${order.title}<span class="order-method-pill-dtf">${uiIcon("printer", 11)} DTF</span></div>
           </div>
+          ${buildStaffDelegateBtnHtml({ isDtf: true })}
         </div>
         <div class="order-tags order-tags-hover" role="tooltip">
           <span class="tag">${order.garmentLabel}</span>
@@ -847,7 +922,24 @@ function renderOrderSelection(filter = activeOrderFilter) {
           <span class="tag">予算目安 ¥${budgetVal.toLocaleString()}</span>
         </div>
       `;
-      card.addEventListener("click", () => startDtfOrderFromTitle(order, titleArtisanSelected));
+      const delegateBtn = card.querySelector("[data-staff-delegate]");
+      if (delegateBtn) {
+        delegateBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (delegateBtn.dataset.unlocked !== "1") {
+            studioManagerModal.open(delegateBtn.dataset.lockTab || "scale");
+            return;
+          }
+          orderLotModal.open(order, { isDtf: true });
+        });
+      }
+      card.addEventListener("click", () => {
+        if (titleArtisanSelected) {
+          startDtfOrderFromTitle(order, true, { managementMode: false });
+        } else {
+          startDtfOrderFromTitle(order, false, { managementMode: titlePlayMode === "management", lotSize: 2 });
+        }
+      });
       orderGrid.appendChild(card);
     }
     return;
@@ -861,9 +953,10 @@ function renderOrderSelection(filter = activeOrderFilter) {
     card.innerHTML = `
       <div class="order-head">
         <div class="order-avatar">${orderAvatarIcon(order)}</div>
-        <div>
+        <div class="order-head-main">
           <div class="order-title">${order.title}</div>
         </div>
+        ${buildStaffDelegateBtnHtml({ isDtf: false })}
       </div>
       <div class="order-tags order-tags-hover" role="tooltip">
         <span class="tag">${order.garmentLabel}</span>
@@ -873,9 +966,24 @@ function renderOrderSelection(filter = activeOrderFilter) {
         <span class="tag">予算目安 ¥${order.budget.toLocaleString()}</span>
       </div>
     `;
+    const delegateBtn = card.querySelector("[data-staff-delegate]");
+    if (delegateBtn) {
+      delegateBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (delegateBtn.dataset.unlocked !== "1") {
+          studioManagerModal.open(delegateBtn.dataset.lockTab || "scale");
+          return;
+        }
+        orderLotModal.open(order, { isDtf: false });
+      });
+    }
     card.addEventListener("click", () => {
-      startOrder(order, false);
-      if (titleArtisanSelected) setArtisanMode(true);
+      if (titleArtisanSelected) {
+        startOrder(order, false, 2, { managementMode: false });
+        setArtisanMode(true);
+      } else {
+        startOrder(order, false, 2, { managementMode: titlePlayMode === "management" });
+      }
     });
     orderGrid.appendChild(card);
   }
@@ -892,10 +1000,24 @@ function getCoatPassTag() {
   return pass === 1 ? `【1/${total}回目：下地刷り】` : `【${pass}/${total}回目：重ね刷り仕上げ】`;
 }
 
-function startOrder(order, isTutorialMode = false) {
+function startOrder(
+  order,
+  isTutorialMode = false,
+  lotSize = 2,
+  { managementMode = false, assignedStaffCount = 1, assignedStaffIds = null, staffAutoDelegate = false } = {}
+) {
   game.order = order;
   game.tutorialMode = isTutorialMode;
+  game.managementMode = Boolean(!isTutorialMode && managementMode);
+  game.lotSize = isTutorialMode ? 2 : Math.max(2, Number(lotSize) || 2);
+  game.assignedStaffCount = Math.max(1, Math.min(3, Number(assignedStaffCount) || 1));
+  game.assignedStaffIds = Array.isArray(assignedStaffIds) ? [...assignedStaffIds] : null;
+  game.staffAutoDelegate = Boolean(!isTutorialMode && staffAutoDelegate && game.lotSize >= 10);
+  game.massProductionDone = false;
+  game.lotSettlement = null;
+  game.autoFlashEnabled = !game.artisanMode && isAutomationEnabled("auto_flash");
   game.collectionSavedForOrder = false;
+  game.profitCreditedForOrder = false;
   game.printCoatPass = 1;
   game.curingStepIndex = 0;
   game.flashPreCured = false;
@@ -2311,7 +2433,13 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+let activeMassProdCleanup = null;
+
 function cleanupActiveStage() {
+  if (activeMassProdCleanup) {
+    activeMassProdCleanup();
+    activeMassProdCleanup = null;
+  }
   stopExposureTimer();
   stopDryerTimer();
   stopAllLoopSfx();
@@ -2436,6 +2564,7 @@ function renderVectorStep() {
     notifyStageReady,
     playStepClearEffect,
     goToStep,
+    autoTraceEnabled: !game.artisanMode && isAutomationEnabled("auto_trace"),
     setOpenPsEditorFn: (fn) => {
       openPsEditorFn = fn;
     },
@@ -2609,6 +2738,7 @@ function startPrecisionUVExposureTimer({
     game.exposureTimerId = null;
   }
   const startedAtMs = performance.now();
+  const autoExposureOn = !game.artisanMode && isAutomationEnabled("uv_timer");
   game.exposureSec = startSec;
   startUvExposureSfx();
   game.exposureTimerId = setInterval(() => {
@@ -2624,7 +2754,11 @@ function startPrecisionUVExposureTimer({
     if (uvLiveHud && !uvLiveHud.classList.contains("hidden")) {
       uvLiveSec.textContent = `${game.exposureSec.toFixed(1)} 秒`;
       uvLiveBar.style.width = `${p}%`;
-      uvLiveMsg.textContent = inSweet ? "✨ いま緑ゾーン！Space / Enter でストップ！" : waitingMsg;
+      uvLiveMsg.textContent = autoExposureOn
+        ? `⏱ 自動露光タイマー稼働中（${targetSec.toFixed(1)}秒で自動停止）`
+        : inSweet
+          ? "✨ いま緑ゾーン！Space / Enter でストップ！"
+          : waitingMsg;
       if (btnUvLiveStop) btnUvLiveStop.classList.toggle("in-sweet", inSweet);
     }
     if (uvTimerVal) {
@@ -2632,6 +2766,11 @@ function startPrecisionUVExposureTimer({
       uvTimerVal.classList.toggle("in-sweet", inSweet);
     }
     studio.updateUVTimerDisplay(game.exposureSec, true);
+    if (autoExposureOn && game.exposureSec >= targetSec) {
+      game.exposureSec = targetSec;
+      onMaxReached();
+      return;
+    }
     if (game.exposureSec >= maxSec) {
       onMaxReached();
     }
@@ -3651,6 +3790,93 @@ function drawPrintSubstep() {
     renderSqueegeeStageUI();
   } else if (game.printSubstep === "dry") {
     renderDrySubstep();
+  } else if (game.printSubstep === "mass_production") {
+    // Staff Delegation Flow: after completing the plate + 2 master copies, automatically launch staff printing!
+    if (game.staffAutoDelegate && !devTestActive) {
+      const targetStudio = !staffMonitorCtrl.isStudioBusy("B") ? "B" : !staffMonitorCtrl.isStudioBusy("C") ? "C" : null;
+      if (targetStudio) {
+        const masterScore = Math.max(60, Math.min(100, Math.round(game.scores?.print || 90)));
+        const staffCount = Math.max(1, Math.min(3, Number(game.assignedStaffCount) || 1));
+        const busyStaffIds = Array.from(getBusyStaffMap(staffMonitorCtrl.getJobs()).keys());
+        const job = createActiveStaffJob({
+          order: game.order,
+          lotSize: game.lotSize,
+          masterScore,
+          studioId: targetStudio,
+          assignedStaffCount: staffCount,
+          assignedStaffIds: game.assignedStaffIds,
+          busyStaffIds,
+          eco: studioEconomy,
+        });
+        game.staffAutoDelegate = false;
+        game.massProductionDone = true;
+        staffMonitorCtrl.addJob(job);
+        syncStudioAppearanceNow();
+        cleanupActiveStage();
+        setTitlePlayMode("management");
+        showTitleOverlay();
+        playReadyPing();
+        const notice = document.createElement("div");
+        notice.className = "smb-toast";
+        notice.textContent = `👷 お手本2枚完了！スタッフ${staffCount}名で「${job.orderTitle} (${job.totalSheets.toLocaleString()}枚)」の自動印刷を開始しました！`;
+        document.body.appendChild(notice);
+        setTimeout(() => notice.remove(), 5200);
+        return;
+      }
+    }
+    renderMassProductionStage({
+      game,
+      studio,
+      stagePanelBody: panel,
+      getEconomy: () => studioEconomy,
+      setEconomy: (next) => updateStudioEconomy(next, true),
+      setStageHeader: (_title, _desc) => {},
+      setHUD: (_t, hint) => setHint(hint),
+      setMiniStatus: (msg) => setHint(msg),
+      addCleanup: (fn) => {
+        if (activeMassProdCleanup) activeMassProdCleanup();
+        activeMassProdCleanup = fn;
+      },
+      notifyStageReady,
+      playFeedbackSfx: () => playReadyPing(),
+      playStepSfx: () => playReadyPing(),
+      onComplete: () => {
+        game.massProductionDone = true;
+        game.printSubstep = "pack";
+        drawPrintSubstep();
+      },
+      onDelegateToBackground: ({ masterScore }) => {
+        const targetStudio = !staffMonitorCtrl.isStudioBusy("B") ? "B" : !staffMonitorCtrl.isStudioBusy("C") ? "C" : null;
+        if (!targetStudio) return { ok: false, error: "STAFF_LINE_BUSY" };
+        const hiredStaff = (studioEconomy.staff || []).filter((s) => s.hired);
+        const assigned = hiredStaff[0] || { id: "pack_staff", level: 1 };
+        const check = delegateLotToStaffLine({
+          orderId: game.order?.id,
+          lotSize: game.lotSize,
+          masterCopiesDone: 2,
+          targetStudioId: targetStudio,
+          staffId: assigned.id,
+          staffLevel: assigned.level,
+          studioBusy: false,
+          autoCarousel: isAutomationEnabled("auto_carousel"),
+          autoFlash: isAutomationEnabled("auto_flash"),
+        });
+        if (!check.ok) return check;
+        const job = createActiveStaffJob({
+          order: game.order,
+          lotSize: game.lotSize,
+          masterScore,
+          studioId: targetStudio,
+          assignedStaffCount: game.assignedStaffCount || 1,
+          eco: studioEconomy,
+        });
+        staffMonitorCtrl.addJob(job);
+        cleanupActiveStage();
+        showTitleOverlay();
+        return { ok: true, job };
+      },
+      isDtf: false,
+    });
   } else if (game.printSubstep === "pack") {
     renderPackSubstep();
   }
@@ -3834,19 +4060,19 @@ function renderPackSubstep() {
         </div>
 
         <div style="display:flex;flex-direction:column;gap:6px;">
-          <button class="btn ${pk.bagOpened ? "btn-ok" : "btn-primary"} btn-full" id="btn-pk-open" ${pk.bagOpened ? "disabled" : ""}>
+          <button class="btn ${pk.bagOpened ? "btn-ok" : "btn-primary"} btn-full" id="btn-pk-open" data-kbd-shortcut="1" ${pk.bagOpened ? "disabled" : ""}>
             ${pk.bagOpened ? "✓ ① OPP袋を手に取り、口を広げた" : "① OPP袋を手に取り、口を広げる (1)"}
           </button>
-          <button class="btn ${pk.folded ? "btn-ok" : pk.bagOpened ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-fold" ${!pk.bagOpened || pk.folded ? "disabled" : ""}>
+          <button class="btn ${pk.folded ? "btn-ok" : pk.bagOpened ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-fold" data-kbd-shortcut="2" ${!pk.bagOpened || pk.folded ? "disabled" : ""}>
             ${pk.folded ? "✓ ② 納品物を綺麗に畳んだ" : "② 納品物を綺麗に畳む (2)"}
           </button>
-          <button class="btn ${pk.slidIn ? "btn-ok" : pk.folded ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-slide" ${!pk.folded || pk.slidIn ? "disabled" : ""}>
+          <button class="btn ${pk.slidIn ? "btn-ok" : pk.folded ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-slide" data-kbd-shortcut="3" ${!pk.folded || pk.slidIn ? "disabled" : ""}>
             ${pk.slidIn ? "✓ ③ 袋に入れた" : "③ 袋に入れる (3)"}
           </button>
-          <button class="btn ${pk.boxed ? "btn-ok" : pk.slidIn ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-box" ${!pk.slidIn || pk.boxed ? "disabled" : ""}>
+          <button class="btn ${pk.boxed ? "btn-ok" : pk.slidIn ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-box" data-kbd-shortcut="4" ${!pk.slidIn || pk.boxed ? "disabled" : ""}>
             ${pk.boxed ? "✓ ④ 納品用段ボールにしまった" : "④ 納品用段ボールにしまう (4)"}
           </button>
-          <button class="btn ${pk.taped ? "btn-ok" : pk.boxed ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-tape" ${!pk.boxed || pk.taped ? "disabled" : ""}>
+          <button class="btn ${pk.taped ? "btn-ok" : pk.boxed ? "btn-primary" : "btn-ghost"} btn-full" id="btn-pk-tape" data-kbd-shortcut="5" ${!pk.boxed || pk.taped ? "disabled" : ""}>
             ${pk.taped ? "✓ ⑤ 蓋を閉じてクラフトテープで封かん完了" : "⑤ 蓋を閉じてテープで封をする (5)"}
           </button>
         </div>
@@ -4966,6 +5192,11 @@ function renderResultStep() {
     openCollectionModal,
     saveCurrentDesignToCollection,
     showTitleOverlay,
+    creditOrderProfitToEconomy,
+    openStudioManager: (tab = "scale") => {
+      showTitleOverlay();
+      studioManagerModal.open(tab);
+    },
   });
 }
 
@@ -5179,7 +5410,8 @@ function handlePointerAction(clientX, clientY) {
         // Follow clockwise arrow direction (positive delta in screen coords)
         if (delta > 0.01 && delta < 1.2) {
           game.inkStirAngle += delta;
-          game.inkStirPct = Math.min(100, game.inkStirPct + (delta / (Math.PI * 2)) * 34);
+          const stirGain = isAutomationEnabled("ink_mixer") ? 75 : 34;
+          game.inkStirPct = Math.min(100, game.inkStirPct + (delta / (Math.PI * 2)) * stirGain);
           studio.setSpatulaStir(game.inkStirAngle);
           const stirSpeed = Math.max(0.28, Math.min(1.32, delta * 6.5));
           playInkStirSfx(stirSpeed);
@@ -6099,10 +6331,16 @@ function showTitleOverlay() {
   cleanupActiveStage();
   game.lastStageKey = "";
   studio.setStation("overview");
+  studio.setStudioAppearance?.({
+    theme: studioEconomy.activeTheme,
+    enabledDecor: studioEconomy.enabledDecor,
+    studioName: game.studioName,
+  });
   setHint("");
   orderBadge.textContent = "工房待機中";
   titleOverlay.classList.remove("hidden");
   studio.setPaused?.(true);
+  renderStudioBudgetUI();
   setGuideHidden(false);
   updateFlipSquareBtn();
   updateToolSwitchBar();
@@ -6163,8 +6401,13 @@ async function refreshAuthState() {
   if (authState.authenticated && typeof authState.user?.preferences?.reputation === "number") {
     saveStudioReputation(authState.user.preferences.reputation, false);
   }
+  if (authState.authenticated && authState.user?.preferences?.studioEconomy) {
+    studioEconomy = saveLocalEconomy(authState.user.preferences.studioEconomy);
+    syncStudioAppearanceNow();
+  }
   renderAuthUI();
   renderReputationUI();
+  renderStudioBudgetUI();
 }
 
 if (btnOpenAboutApp) {
@@ -6355,6 +6598,46 @@ const devTools = createDevTools({
   setGuideHidden,
   onDevTestActiveChange: (active) => {
     devTestActive = Boolean(active);
+    if (!devTestActive) {
+      game._devAppearanceOverride = null;
+      syncStudioAppearanceNow();
+    }
+  },
+  openStudioManager: (tab = "decor") => {
+    studioManagerModal.open(tab);
+  },
+  openDevStaffWatch: (order, lotSize = 30) => {
+    const existing = staffMonitorCtrl.getJobs().find((j) => j.lineState !== "COMPLETED");
+    if (existing) {
+      staffMonitorCtrl.openSpectate(existing.jobId);
+      return;
+    }
+    const targetOrder = order || game.order || ORDERS[0];
+    const effectiveLot = Math.max(10, Number(lotSize) || 30);
+    const job = createActiveStaffJob({
+      order: targetOrder,
+      lotSize: effectiveLot,
+      masterScore: 92,
+      studioId: "B",
+      eco: studioEconomy,
+    });
+    staffMonitorCtrl.addJob(job);
+    staffMonitorCtrl.openSpectate(job.jobId);
+  },
+  getEconomy: () => studioEconomy,
+  setEconomy: (next) => updateStudioEconomy(next, false),
+  getStudioAppearance: () =>
+    game._devAppearanceOverride || {
+      theme: studioEconomy?.activeTheme || "garage",
+      enabledDecor: studioEconomy?.enabledDecor || [],
+    },
+  onDevAppearanceChange: ({ theme, allDecor }) => {
+    const ALL_DECOR_IDS = ["plants", "pegboard", "art_frames", "coffee_bar", "neon_sign", "vinyl_rig"];
+    game._devAppearanceOverride = {
+      theme: theme || "garage",
+      enabledDecor: allDecor ? ALL_DECOR_IDS : [],
+    };
+    syncStudioAppearanceNow();
   },
 });
 
@@ -6512,10 +6795,205 @@ if (btnArtisanShowMenu) {
   });
 }
 
+/* ---------------- STUDIO ECONOMY & CUSTOMIZER (PHASE 1) ---------------- */
+
+const btnOpenStudioManager = document.getElementById("btn-open-studio-manager");
+const heroBudgetLabel = document.getElementById("hero-budget-label");
+const heroStudioDot = document.getElementById("hero-studio-dot");
+
+function syncStudioAppearanceNow() {
+  if (!studioEconomy || typeof studio === "undefined") return;
+  const active = game?._devAppearanceOverride || null;
+  let busyStaffIds = [];
+  try {
+    if (staffMonitorCtrl?.getJobs) {
+      busyStaffIds = Array.from(getBusyStaffMap(staffMonitorCtrl.getJobs()).keys());
+    }
+  } catch {
+    busyStaffIds = [];
+  }
+  studio.setStudioAppearance?.({
+    theme: active ? active.theme : studioEconomy.activeTheme,
+    enabledDecor: active ? active.enabledDecor : studioEconomy.enabledDecor,
+    studioName: game.studioName,
+    staff: studioEconomy.staff,
+    busyStaffIds,
+  });
+}
+
+function renderStudioBudgetUI() {
+  if (heroBudgetLabel) {
+    heroBudgetLabel.textContent = `¥${studioEconomy.budget.toLocaleString("ja-JP")} ｜ 工房管理 (Lv.${studioEconomy.scaleLevel})`;
+  }
+  if (heroStudioDot) {
+    heroStudioDot.classList.toggle("hidden", countAffordableUpgrades(studioEconomy) <= 0);
+  }
+  const devScaleEl = document.getElementById("dev-scale-select");
+  if (devScaleEl && devScaleEl.value !== String(studioEconomy.scaleLevel)) {
+    devScaleEl.value = String(studioEconomy.scaleLevel);
+  }
+}
+
+function updateStudioEconomy(nextEco, syncServer = true) {
+  studioEconomy = saveLocalEconomy(sanitizeStudioEconomy(nextEco));
+  syncStudioAppearanceNow();
+  renderStudioBudgetUI();
+  if (titlePlayMode === "management") {
+    renderOrderSelection();
+  }
+  if (syncServer && authState.authenticated) {
+    patchMe({ preferences: { studioEconomy } }).catch(() => {});
+  }
+  if (
+    studioEconomy.lifetimeProfit >= FINAL_GOAL_LIFETIME_PROFIT &&
+    typeof localStorage !== "undefined" &&
+    !localStorage.getItem("silkscreen_legend_goal_celebrated_v1")
+  ) {
+    localStorage.setItem("silkscreen_legend_goal_celebrated_v1", "1");
+    showLegendGoalCelebration({ studioName: game.studioName, economy: studioEconomy });
+  }
+  return studioEconomy;
+}
+
+function isAutomationEnabled(autoId) {
+  if (game.artisanMode) return false;
+  if (!game.managementMode && !devTestActive) return false;
+  return Boolean(studioEconomy?.enabledAutomation?.includes(autoId));
+}
+
+function creditOrderProfitToEconomy(profitDelta, { forceFromStaffJob = false } = {}) {
+  if (devTestActive) {
+    return { ...studioEconomy, skippedForDevTest: true };
+  }
+  if (!forceFromStaffJob && !game.managementMode) {
+    return { ...studioEconomy, skippedForNonManagement: true };
+  }
+  const next = applyProfitToEconomy(studioEconomy, profitDelta);
+  updateStudioEconomy(next, true);
+  return studioEconomy;
+}
+
+const orderLotModal = createOrderLotModal({
+  getEconomy: () => studioEconomy,
+  getActiveJobs: () => (staffMonitorCtrl?.getJobs ? staffMonitorCtrl.getJobs() : []),
+  onConfirmStart: (order, { isDtf, lotSize, assignedStaffCount = 1, assignedStaffIds = null, staffAutoDelegate = true }) => {
+    if (isDtf) {
+      startDtfOrderFromTitle(order, false, {
+        managementMode: true,
+        lotSize,
+        assignedStaffCount,
+        assignedStaffIds,
+        staffAutoDelegate,
+      });
+    } else {
+      startOrder(order, false, lotSize, {
+        managementMode: true,
+        assignedStaffCount,
+        assignedStaffIds,
+        staffAutoDelegate,
+      });
+    }
+  },
+  onOpenStudioManager: (tab = "scale") => {
+    studioManagerModal.open(tab);
+  },
+});
+
+const isLocalHostDev =
+  typeof window !== "undefined" &&
+  (window.location?.hostname === "localhost" || window.location?.hostname === "127.0.0.1");
+
+let prevSpectateTitleVisible = true;
+let prevSpectateStation = "overview";
+const staffMonitorCtrl = createStaffMonitorController({
+  studio,
+  getEconomy: () => studioEconomy,
+  setEconomy: (next) => updateStudioEconomy(next, true),
+  creditProfit: (delta) => creditOrderProfitToEconomy(delta, { forceFromStaffJob: true }),
+  playFeedbackSfx: () => playReadyPing(),
+  isLocalDev: isLocalHostDev,
+  onSpectateEnter: () => {
+    prevSpectateTitleVisible = !titleOverlay.classList.contains("hidden");
+    prevSpectateStation = studio?.state?.station || "overview";
+    titleOverlay.classList.add("hidden");
+    if (panelWrap) panelWrap.classList.add("hidden");
+  },
+  onSpectateExit: () => {
+    if (prevSpectateTitleVisible) {
+      studio.setStation("overview");
+      titleOverlay.classList.remove("hidden");
+      studio.setPaused?.(true);
+    } else {
+      studio.setStation(prevSpectateStation);
+      if (panelWrap) panelWrap.classList.remove("hidden");
+      studio.setPaused?.(false);
+    }
+    renderStudioBudgetUI();
+  },
+});
+
+let studioManagerOpenedFromTitle = true;
+let studioManagerPrevStation = "overview";
+let studioManagerPrevVis = null;
+const studioManagerModal = createStudioManagerModal({
+  studio,
+  getEconomy: () => studioEconomy,
+  setEconomy: (next) => updateStudioEconomy(next, true),
+  getStudioName: () => game.studioName,
+  getActiveJobs: () => (staffMonitorCtrl?.getJobs ? staffMonitorCtrl.getJobs() : []),
+  onOpen: () => {
+    studioManagerOpenedFromTitle = !titleOverlay.classList.contains("hidden");
+    studioManagerPrevStation = studio.state?.station || "overview";
+    const bgIds = [
+      "topbar",
+      "stage-panel",
+      "dev-bar",
+      "btn-home",
+      "canvas-hint",
+      "mini-status",
+      "tool-switch-bar",
+      "stage-ready-banner",
+      "squeegee-hud",
+    ];
+    studioManagerPrevVis = {};
+    for (const id of bgIds) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      studioManagerPrevVis[id] = !el.classList.contains("hidden");
+      el.classList.add("hidden");
+    }
+    titleOverlay.classList.add("hidden");
+  },
+  onClose: () => {
+    if (studioManagerOpenedFromTitle) {
+      studio.setStation("overview");
+      titleOverlay.classList.remove("hidden");
+      studio.setPaused?.(true);
+    } else {
+      for (const [id, wasVis] of Object.entries(studioManagerPrevVis || {})) {
+        if (wasVis) document.getElementById(id)?.classList.remove("hidden");
+      }
+      studio.setStation(studioManagerPrevStation || "overview");
+      studio.setPaused?.(false);
+    }
+    renderStudioBudgetUI();
+  },
+  playFeedbackSfx: () => playReadyPing(),
+  isLocalDev: isLocalHostDev,
+});
+
+if (btnOpenStudioManager) {
+  btnOpenStudioManager.addEventListener("click", () => {
+    studioManagerModal.open("scale");
+  });
+}
+
 hydrateIcons(document);
 if (typeof initKeycapEnhancer === "function") initKeycapEnhancer();
 renderOrderSelection();
 renderReputationUI();
+syncStudioAppearanceNow();
+renderStudioBudgetUI();
 studio.setPaused?.(true);
 initLocalDevTools();
 showTitleOverlay();

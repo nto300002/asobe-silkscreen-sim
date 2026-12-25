@@ -414,6 +414,11 @@
             />
           </div>
           <div class="hero-header-actions">
+            <button class="btn hero-header-btn hero-studio-btn hidden" id="btn-open-studio-manager" type="button" title="工房資金を使って規模拡張・スタッフ採用・部屋の模様替えを行う">
+              <span class="ui-icon-slot" data-icon="sparkles" data-icon-size="15"></span>
+              <span id="hero-budget-label">¥0 ｜ 工房管理 (Lv.1)</span>
+              <span class="hero-studio-dot hidden" id="hero-studio-dot" aria-hidden="true"></span>
+            </button>
             <button class="btn hero-header-btn hero-profile-btn" id="btn-open-profile" type="button"><span class="ui-icon-slot" data-icon="user" data-icon-size="15"></span> プロフィール</button>
             <button class="btn hero-header-btn hero-auth-btn" id="btn-auth-account" type="button"><span class="ui-icon-slot" data-icon="logIn" data-icon-size="15"></span> ログイン</button>
           </div>
@@ -443,7 +448,7 @@
               <button class="craft-info-btn craft-info-title-btn" id="btn-title-craft-info" type="button" title="選択中モードの印刷方法・操作のコツ・用語集を開く"><span class="ui-icon-slot" data-icon="helpCircle" data-icon-size="14"></span> HELP</button>
             </div>
           </div>
-          <div class="order-filter-bar" id="order-filter-bar" role="tablist" aria-label="ボディ絞り込み">
+          <div class="order-filter-bar" id="order-filter-bar" data-no-keycap="true" role="tablist" aria-label="ボディ絞り込み">
             <button class="order-filter-chip active" data-filter="all" type="button">すべて (10)</button>
             <button class="order-filter-chip" data-filter="tshirt" type="button"><span class="ui-icon-slot" data-icon="shirt" data-icon-size="14"></span> Tシャツ</button>
             <button class="order-filter-chip" data-filter="tote" type="button"><span class="ui-icon-slot" data-icon="shoppingBag" data-icon-size="14"></span> トート</button>
@@ -457,7 +462,7 @@
                 各工程ごとに実際の画面上で操作補助ガイドを表示しながら、全工程を順番に体験できます。
               </div>
             </div>
-            <div class="play-mode-switch" id="play-mode-switch" role="group" aria-label="通常モードと職人モードの切替">
+            <div class="play-mode-switch" id="play-mode-switch" role="group" aria-label="通常・職人・お任せモードの切替">
               <button class="play-mode-btn active" id="btn-mode-normal" data-mode="normal" type="button" aria-pressed="true">
                 <span class="ui-icon-slot" data-icon="palette" data-icon-size="14"></span> 通常モード
               </button>
@@ -468,6 +473,15 @@
                 <div class="artisan-tooltip" role="tooltip">
                   <strong><span class="ui-icon-slot" data-icon="flame" data-icon-size="13"></span> 職人モード（上級者向け）</strong>
                   ガイド・進捗％・進捗バーを非表示にし、制限時間内に見た目と勘だけで仕上げます。切替後に下の案件をクリックで開始！
+                </div>
+              </div>
+              <div class="order-artisan-wrap">
+                <button class="play-mode-btn play-mode-management" id="btn-mode-management" data-mode="management" type="button" aria-pressed="false">
+                  <span class="ui-icon-slot" data-icon="users" data-icon-size="14"></span> お任せモード
+                </button>
+                <div class="artisan-tooltip artisan-tooltip-management" role="tooltip">
+                  <strong><span class="ui-icon-slot" data-icon="users" data-icon-size="13"></span> お任せモード（工房拡張＆スタッフ量産）</strong>
+                  利益で工房Lv・設備・スタッフ・内装を拡張！Lv.2以降、各案件の「スタッフにお任せ」から小ロット〜大型量産を自動印刷できます。
                 </div>
               </div>
             </div>
@@ -501,6 +515,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0;">
             <button class="btn btn-primary" id="btn-open-dev-test" type="button">シルクテストを開く</button>
             <button class="btn btn-uv" id="btn-open-dev-test-dtf" type="button">DTFテストを開く</button>
+            <button class="btn btn-ghost" id="btn-open-dev-decor" type="button">🎨 模様替えテスト</button>
           </div>
         </div>
       </div>
@@ -515,7 +530,31 @@
           <button class="btn btn-ghost btn-sm" id="dev-btn-mode-dtf" type="button">DTF</button>
         </div>
         <select id="dev-order-select" aria-label="テスト案件切替"></select>
+        <select id="dev-lot-select" aria-label="テストロット切替" title="DEVテスト用の受注ロット枚数を即時切替">
+          <option value="2">📦 ロット: 2枚 (標準)</option>
+          <option value="10">📦 ロット: 10枚 (小)</option>
+          <option value="30">📦 ロット: 30枚 (中)</option>
+          <option value="150">📦 ロット: 150枚 (大)</option>
+          <option value="500">📦 ロット: 500枚 (特大)</option>
+          <option value="2000">📦 ロット: 2,000枚 (大型)</option>
+        </select>
+        <select id="dev-scale-select" aria-label="DEV工房レベル切替" title="資金に関係なく工房Lv.1〜5を即時アップ/ダウングレード">
+          <option value="1">🏢 工房Lv.1 (ガレージ)</option>
+          <option value="2">🏢 工房Lv.2 (街の工房)</option>
+          <option value="3">🏢 工房Lv.3 (プロ量産)</option>
+          <option value="4">🏢 工房Lv.4 (2スタジオ)</option>
+          <option value="5">🏢 工房Lv.5 (3スタジオ)</option>
+        </select>
         <button class="btn btn-ghost btn-sm" id="dev-btn-reset" type="button" title="全工程の進捗を0%にリセット">↺ リセット</button>
+        <select id="dev-theme-select" aria-label="DEV内装テーマ切替" title="作業中のまま3D内装テーマを即時切替">
+          <option value="garage">🎨 内装: ガレージ</option>
+          <option value="brick">🧱 内装: レンガ工房</option>
+          <option value="nordic">🪵 内装: 北欧ウッド</option>
+          <option value="neon">✨ 内装: ネオン</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" id="dev-btn-decor-toggle" type="button" title="装飾小物6種のON/OFFを即時切替">🪴 装飾: OFF</button>
+        <button class="btn btn-ghost btn-sm" id="dev-btn-decor" type="button" title="工房管理・模様替え画面を開く">🏠 管理</button>
+        <button class="btn btn-uv btn-sm" id="dev-btn-staff-watch" type="button" title="スタッフの6工程3D印刷アニメーションを即座にライブ観戦">👷 スタッフ動作</button>
         <button class="btn btn-ghost btn-sm" id="dev-btn-artisan" type="button">🔥 職人: OFF</button>
         <button class="btn btn-ghost btn-sm" id="dev-btn-exit" type="button">終了</button>
       </div>

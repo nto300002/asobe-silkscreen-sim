@@ -36,6 +36,12 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
   const dtfControllerCode = fs.readFileSync(path.join(ROOT, "public/js/stages/dtfController.js"), "utf8");
   const devToolsCode = fs.readFileSync(path.join(ROOT, "public/js/devTools.js"), "utf8");
   const collectionModalCode = fs.readFileSync(path.join(ROOT, "public/js/collectionModal.js"), "utf8");
+  const economyCode = fs.readFileSync(path.join(ROOT, "public/js/economy.js"), "utf8");
+  const staffJobsCode = fs.readFileSync(path.join(ROOT, "public/js/staffJobs.js"), "utf8");
+  const studioManagerCode = fs.readFileSync(path.join(ROOT, "public/js/components/studioManagerModal.js"), "utf8");
+  const staffMonitorCode = fs.readFileSync(path.join(ROOT, "public/js/components/staffMonitorBar.js"), "utf8");
+  const orderLotModalCode = fs.readFileSync(path.join(ROOT, "public/js/components/orderLotModal.js"), "utf8");
+  const massProductionCode = fs.readFileSync(path.join(ROOT, "public/js/stages/massProduction.js"), "utf8");
   const dryingCode = fs.readFileSync(path.join(ROOT, "public/js/stages/drying.js"), "utf8");
   const quoteCode = fs.readFileSync(path.join(ROOT, "public/js/stages/quote.js"), "utf8");
   const vectorCode = fs.readFileSync(path.join(ROOT, "public/js/stages/vector.js"), "utf8");
@@ -181,6 +187,12 @@ test("Sequential transition through every DEV_STAGES step completes with zero ex
       dtfControllerCode,
       devToolsCode,
       collectionModalCode,
+      economyCode,
+      staffJobsCode,
+      studioManagerCode,
+      staffMonitorCode,
+      orderLotModalCode,
+      massProductionCode,
       dryingCode,
       quoteCode,
       vectorCode,

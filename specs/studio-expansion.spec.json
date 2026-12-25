@@ -1,0 +1,533 @@
+{
+  "spec_version": "1.0",
+  "id": "studio-expansion",
+  "status": "locked",
+  "purpose": "工房規模Lv.1〜5拡張・受注ロット制約・スタッフ歩留まり/自律解決・リアルタイム並行スタッフ印刷ライン（6工程3D完全再現・実時間1枚1〜5分・オフライン進行対応・案Aカメラ切替観戦）・複数スタジオ並列稼働および資金永続化の厳密な仕様を定義する",
+  "source_doc": "docs/studio-expansion-spec.md#10-厳密な受け入れ要件acceptance-criteria",
+  "types": {
+    "ScaleLevel": {
+      "kind": "number",
+      "constraints": { "type": "integer", "min": 1, "max": 5 }
+    },
+    "LotSize": {
+      "kind": "enum",
+      "values": ["2", "10", "30", "150", "500", "2000"]
+    },
+    "StaffRole": {
+      "kind": "enum",
+      "values": ["pack_staff", "plate_staff", "print_assist"]
+    },
+    "StaffLevel": {
+      "kind": "number",
+      "constraints": { "type": "integer", "min": 1, "max": 3 }
+    },
+    "StudioId": {
+      "kind": "enum",
+      "values": ["A", "B", "C"]
+    },
+    "StudioLineState": {
+      "kind": "enum",
+      "values": [
+        "IDLE",
+        "MANUAL_MASTER",
+        "AUTO_RUNNING",
+        "HALTED_TROUBLE",
+        "SELF_RECOVERING",
+        "COMPLETED"
+      ]
+    },
+    "TroubleSeverity": {
+      "kind": "enum",
+      "values": ["MINOR", "MAJOR"]
+    },
+    "StaffPrintCyclePhase": {
+      "kind": "enum",
+      "values": [
+        "SET_GARMENT",
+        "ARM_DOWN",
+        "PLACE_INK",
+        "SQUEEGEE_PULL",
+        "ARM_UP",
+        "DRY_CURE"
+      ]
+    },
+    "ActiveStaffJob": {
+      "kind": "object",
+      "fields": {
+        "jobId": "string",
+        "orderId": "string",
+        "studioId": "StudioId",
+        "staffId": "StaffRole",
+        "staffLevel": "StaffLevel",
+        "totalSheets": "integer(10..2000)",
+        "completedSheets": "integer(0..2000)",
+        "defectSheets": "integer(0..2000)",
+        "phase": "StaffPrintCyclePhase",
+        "phaseProgress": "number(0.0..1.0)",
+        "secPerSheet": "integer(60..300)",
+        "lineState": "StudioLineState",
+        "startedAtMs": "integer(>=0)",
+        "lastTickAtMs": "integer(>=0)"
+      }
+    },
+    "DelegateStaffJobInput": {
+      "kind": "object",
+      "fields": {
+        "orderId": "string",
+        "lotSize": "integer(10..2000)",
+        "masterCopiesDone": "integer(0..2)",
+        "targetStudioId": "StudioId",
+        "staffId": "StaffRole",
+        "staffLevel": "StaffLevel",
+        "studioBusy": "boolean"
+      }
+    },
+    "DelegateStaffJobOutput": {
+      "kind": "object",
+      "fields": {
+        "delegated": "boolean",
+        "playerCanAcceptAnotherOrder": "boolean",
+        "secPerSheet": "integer(60..300)",
+        "initialPhase": "StaffPrintCyclePhase"
+      }
+    },
+    "StaffJobTickInput": {
+      "kind": "object",
+      "fields": {
+        "staffLevel": "StaffLevel",
+        "secPerSheet": "integer(60..300)",
+        "completedSheets": "integer(0..2000)",
+        "totalSheets": "integer(10..2000)",
+        "phase": "StaffPrintCyclePhase",
+        "phaseElapsedSec": "number(>=0)",
+        "deltaSec": "number(>=0)",
+        "lineState": "StudioLineState"
+      }
+    },
+    "StaffJobTickOutput": {
+      "kind": "object",
+      "fields": {
+        "completedSheets": "integer(0..2000)",
+        "phase": "StaffPrintCyclePhase",
+        "phaseProgress": "number(0.0..1.0)",
+        "lineState": "StudioLineState",
+        "squeegeeNormY": "number(0.0..1.0)",
+        "flashDryerActive": "boolean"
+      }
+    },
+    "LotCheckInput": {
+      "kind": "object",
+      "fields": {
+        "scaleLevel": "ScaleLevel",
+        "hiredStaffCount": "integer(0..3)",
+        "requestedLot": "LotSize",
+        "isDtfOrder": "boolean",
+        "dtfLineOwned": "boolean"
+      }
+    },
+    "LotCheckOutput": {
+      "kind": "object",
+      "fields": {
+        "allowed": "boolean",
+        "requiredScaleLevel": "ScaleLevel",
+        "requiredStaffCount": "integer(0..3)"
+      }
+    },
+    "UpgradePurchaseInput": {
+      "kind": "object",
+      "fields": {
+        "budget": "integer(>=0)",
+        "currentScaleLevel": "ScaleLevel",
+        "targetScaleLevel": "ScaleLevel",
+        "cost": "integer(>0)"
+      }
+    },
+    "UpgradePurchaseOutput": {
+      "kind": "object",
+      "fields": {
+        "budgetAfter": "integer(>=0)",
+        "newScaleLevel": "ScaleLevel",
+        "maxStaffSlots": "integer(0..3)",
+        "activeStudioCount": "integer(1..3)"
+      }
+    },
+    "SettlementInput": {
+      "kind": "object",
+      "fields": {
+        "lotSize": "integer(2..2000)",
+        "revenue": "integer(>=0)",
+        "materialCost": "integer(>=0)",
+        "unitBodyCost": "integer(>=0)",
+        "yieldRate": "number(0.0..1.0)",
+        "virtualWorkHours": "number(>=0)",
+        "staffHourlyWagesSum": "integer(>=0)",
+        "haltDelayPenaltyRate": "number(0.0..0.3)"
+      }
+    },
+    "SettlementOutput": {
+      "kind": "object",
+      "fields": {
+        "defectUnits": "integer(>=0)",
+        "defectLossCost": "integer(>=0)",
+        "laborCost": "integer(>=0)",
+        "delayPenalty": "integer(>=0)",
+        "netProfit": "integer"
+      }
+    },
+    "TroubleDispatchInput": {
+      "kind": "object",
+      "fields": {
+        "lineState": "StudioLineState",
+        "staffLevel": "StaffLevel",
+        "severity": "TroubleSeverity",
+        "roll": "number(0.0..1.0)"
+      }
+    },
+    "TroubleDispatchOutput": {
+      "kind": "object",
+      "fields": {
+        "nextState": "StudioLineState",
+        "requiresPlayerIntervention": "boolean"
+      }
+    }
+  },
+  "errors": {
+    "SCALE_TOO_LOW": {
+      "code": 403,
+      "condition": "要求ロットに対して工房規模ランク（scaleLevel）が不足している"
+    },
+    "INSUFFICIENT_STAFF": {
+      "code": 403,
+      "condition": "中ロット（30枚）以上を受注する際に必要従業員数（30枚:1名 / 150枚:2名 / 500・2000枚:3名）を満たしていない"
+    },
+    "DTF_LINE_NOT_OWNED": {
+      "code": 403,
+      "condition": "通常モードでDTF案件を受注しようとしたが DTFプリントライン（¥600,000）を未購入である"
+    },
+    "INSUFFICIENT_BUDGET": {
+      "code": 400,
+      "condition": "所持予算（budget）が拡張・採用・購入コスト未満である"
+    },
+    "INVALID_SCALE_STEP": {
+      "code": 400,
+      "condition": "工房拡張で targetScaleLevel != currentScaleLevel + 1 または targetScaleLevel > 5 である"
+    },
+    "PREFERENCES_LIMIT_EXCEEDED": {
+      "code": 400,
+      "condition": "user_settings.preferences_json のシリアライズ長が 4000 文字を超過した"
+    },
+    "INVALID_LINE_TRANSITION": {
+      "code": 409,
+      "condition": "現在の StudioLineState から許可されていないイベントが発行された"
+    },
+    "STAFF_LINE_BUSY": {
+      "code": 409,
+      "condition": "指定されたスタッフ専任ライン（Studio B/C）がすでに別の量産ジョブを稼働中である"
+    },
+    "MASTER_COPIES_INCOMPLETE": {
+      "code": 400,
+      "condition": "基準2枚の手刷りが完了していない状態でスタッフ量産委託を行おうとした"
+    }
+  },
+  "states": {
+    "initial": "IDLE",
+    "all": [
+      "IDLE",
+      "MANUAL_MASTER",
+      "AUTO_RUNNING",
+      "HALTED_TROUBLE",
+      "SELF_RECOVERING",
+      "COMPLETED"
+    ],
+    "transitions": [
+      {
+        "from": "IDLE",
+        "event": "start_order",
+        "guard": "allowed == true",
+        "to": "MANUAL_MASTER",
+        "effects": ["masterCopiesDone = 0"]
+      },
+      {
+        "from": "MANUAL_MASTER",
+        "event": "finish_master_copies",
+        "guard": "lotSize == 2",
+        "to": "COMPLETED",
+        "effects": ["settleNetProfit()"]
+      },
+      {
+        "from": "MANUAL_MASTER",
+        "event": "finish_master_copies",
+        "guard": "lotSize >= 10",
+        "to": "AUTO_RUNNING",
+        "effects": ["startVisible3DMassLoop()", "applyMasterQualityMultiplier()"]
+      },
+      {
+        "from": "AUTO_RUNNING",
+        "event": "trouble_occurred",
+        "guard": "staffLevel == 1 || (staffLevel == 2 && (severity == 'MAJOR' || roll >= 0.6))",
+        "to": "HALTED_TROUBLE",
+        "effects": ["pauseLineProgress()", "continueWageAccrual()", "flashStudioMonitorBar()"]
+      },
+      {
+        "from": "AUTO_RUNNING",
+        "event": "trouble_occurred",
+        "guard": "(staffLevel == 2 && severity == 'MINOR' && roll < 0.6) || staffLevel == 3",
+        "to": "SELF_RECOVERING",
+        "effects": ["logSelfRecovery()"]
+      },
+      {
+        "from": "SELF_RECOVERING",
+        "event": "self_recovery_done",
+        "to": "AUTO_RUNNING",
+        "effects": ["resumeLineProgress()"]
+      },
+      {
+        "from": "HALTED_TROUBLE",
+        "event": "player_intervene_fix",
+        "to": "AUTO_RUNNING",
+        "effects": ["resumeLineProgress()", "awardStaffOjtExp()"]
+      },
+      {
+        "from": "AUTO_RUNNING",
+        "event": "mass_cycle_done",
+        "to": "COMPLETED",
+        "effects": ["stopVisible3DMassLoop()", "settleNetProfit()"]
+      },
+      {
+        "from": "COMPLETED",
+        "event": "reset_studio",
+        "to": "IDLE",
+        "effects": ["persistStudioEconomy()"]
+      }
+    ]
+  },
+  "contracts": [
+    {
+      "name": "validateLotAcceptance",
+      "input": "LotCheckInput",
+      "output": "LotCheckOutput",
+      "pre": [
+        "input.requestedLot == '2' || input.scaleLevel >= requiredScaleLevel(input.requestedLot) else SCALE_TOO_LOW",
+        "input.hiredStaffCount >= requiredStaffCount(input.requestedLot) else INSUFFICIENT_STAFF",
+        "!input.isDtfOrder || input.dtfLineOwned == true else DTF_LINE_NOT_OWNED"
+      ],
+      "post": [
+        "output.allowed == true",
+        "output.requiredScaleLevel in [1..5]",
+        "output.requiredStaffCount in [0..3]"
+      ],
+      "invariants": [
+        "requiredScaleLevel('2') == 1 && requiredStaffCount('2') == 0",
+        "requiredScaleLevel('10') == 2 && requiredStaffCount('10') == 0",
+        "requiredScaleLevel('30') == 2 && requiredStaffCount('30') == 1",
+        "requiredScaleLevel('150') == 3 && requiredStaffCount('150') == 2",
+        "requiredScaleLevel('500') == 4 && requiredStaffCount('500') == 3",
+        "requiredScaleLevel('2000') == 5 && requiredStaffCount('2000') == 3"
+      ],
+      "errors": ["SCALE_TOO_LOW", "INSUFFICIENT_STAFF", "DTF_LINE_NOT_OWNED"]
+    },
+    {
+      "name": "purchaseScaleUpgrade",
+      "input": "UpgradePurchaseInput",
+      "output": "UpgradePurchaseOutput",
+      "pre": [
+        "input.targetScaleLevel == input.currentScaleLevel + 1 && input.targetScaleLevel <= 5 else INVALID_SCALE_STEP",
+        "input.budget >= input.cost else INSUFFICIENT_BUDGET"
+      ],
+      "post": [
+        "output.budgetAfter == input.budget - input.cost",
+        "output.newScaleLevel == input.targetScaleLevel",
+        "output.maxStaffSlots == min(3, max(0, output.newScaleLevel - 1))",
+        "output.activeStudioCount == (output.newScaleLevel >= 5 ? 3 : output.newScaleLevel >= 4 ? 2 : 1)"
+      ],
+      "invariants": [
+        "budget >= 0",
+        "scaleLevel in [1..5]",
+        "scaleUpgradeCost(2) == 80000 && scaleUpgradeCost(3) == 450000 && scaleUpgradeCost(4) == 2200000 && scaleUpgradeCost(5) == 6500000",
+        "finalGoalLifetimeProfit == 10000000"
+      ],
+      "errors": ["INVALID_SCALE_STEP", "INSUFFICIENT_BUDGET"]
+    },
+    {
+      "name": "calculateLotSettlement",
+      "input": "SettlementInput",
+      "output": "SettlementOutput",
+      "pre": [
+        "input.lotSize >= 2 && input.lotSize <= 2000",
+        "input.yieldRate >= 0.0 && input.yieldRate <= 1.0"
+      ],
+      "post": [
+        "output.defectUnits == round(input.lotSize * (1 - input.yieldRate))",
+        "output.defectLossCost == output.defectUnits * input.unitBodyCost",
+        "output.laborCost == round(input.staffHourlyWagesSum * input.virtualWorkHours)",
+        "output.delayPenalty == round(input.revenue * input.haltDelayPenaltyRate)",
+        "output.netProfit == input.revenue - input.materialCost - output.defectLossCost - output.laborCost - output.delayPenalty"
+      ],
+      "invariants": [
+        "yieldRate(Lv1) == 0.84",
+        "yieldRate(Lv2) == 0.94",
+        "yieldRate(Lv3) == 0.99",
+        "manualUpgraded => initialYieldRateBonus == +0.03 && expGainMultiplier == 1.5"
+      ],
+      "errors": []
+    },
+    {
+      "name": "dispatchLineTrouble",
+      "input": "TroubleDispatchInput",
+      "output": "TroubleDispatchOutput",
+      "pre": [
+        "input.lineState == 'AUTO_RUNNING' else INVALID_LINE_TRANSITION"
+      ],
+      "post": [
+        "input.staffLevel == 1 => output.nextState == 'HALTED_TROUBLE' && output.requiresPlayerIntervention == true",
+        "input.staffLevel == 2 && input.severity == 'MINOR' && input.roll < 0.6 => output.nextState == 'SELF_RECOVERING' && output.requiresPlayerIntervention == false",
+        "input.staffLevel == 2 && (input.severity == 'MAJOR' || input.roll >= 0.6) => output.nextState == 'HALTED_TROUBLE' && output.requiresPlayerIntervention == true",
+        "input.staffLevel == 3 => output.nextState == 'SELF_RECOVERING' && output.requiresPlayerIntervention == false"
+      ],
+      "invariants": [
+        "HALTED_TROUBLE never auto-resumes without player_intervene_fix"
+      ],
+      "errors": ["INVALID_LINE_TRANSITION"]
+    },
+    {
+      "name": "delegateLotToStaffLine",
+      "input": "DelegateStaffJobInput",
+      "output": "DelegateStaffJobOutput",
+      "pre": [
+        "input.masterCopiesDone == 2 else MASTER_COPIES_INCOMPLETE",
+        "input.studioBusy == false else STAFF_LINE_BUSY"
+      ],
+      "post": [
+        "output.delegated == true",
+        "output.playerCanAcceptAnotherOrder == true",
+        "output.initialPhase == 'SET_GARMENT'",
+        "input.staffLevel == 1 => output.secPerSheet in [240..300]",
+        "input.staffLevel == 2 => output.secPerSheet in [120..180]",
+        "input.staffLevel == 3 => output.secPerSheet in [60..90]"
+      ],
+      "invariants": [
+        "Delegating a lot frees Studio A immediately so the player can accept and hand-print another order concurrently",
+        "Each delegated sheet executes all 6 physical phases: SET_GARMENT -> ARM_DOWN -> PLACE_INK -> SQUEEGEE_PULL -> ARM_UP -> DRY_CURE"
+      ],
+      "errors": ["MASTER_COPIES_INCOMPLETE", "STAFF_LINE_BUSY"]
+    },
+    {
+      "name": "advanceStaffPrintJob",
+      "input": "StaffJobTickInput",
+      "output": "StaffJobTickOutput",
+      "pre": [
+        "input.lineState == 'AUTO_RUNNING' else INVALID_LINE_TRANSITION"
+      ],
+      "post": [
+        "output.completedSheets >= input.completedSheets && output.completedSheets <= input.totalSheets",
+        "output.phase == 'SQUEEGEE_PULL' => output.squeegeeNormY == output.phaseProgress",
+        "output.phase == 'DRY_CURE' => output.flashDryerActive == true",
+        "output.completedSheets == input.totalSheets => output.lineState == 'COMPLETED'"
+      ],
+      "invariants": [
+        "Every single sheet visibly performs PLACE_INK, top-to-bottom SQUEEGEE_PULL (0.0 -> 1.0), and DRY_CURE",
+        "secPerSheet stays within 60..300 seconds (1 to 5 minutes per sheet depending on staffLevel)"
+      ],
+      "errors": ["INVALID_LINE_TRANSITION"]
+    }
+  ],
+  "examples": [
+    {
+      "name": "Lv.2 工房で従業員0名のまま中ロット30枚を受注すると INSUFFICIENT_STAFF で拒否される",
+      "given": { "scaleLevel": 2, "hiredStaffCount": 0, "requestedLot": "30", "isDtfOrder": false, "dtfLineOwned": false },
+      "when": { "contract": "validateLotAcceptance" },
+      "expect": { "ok": false, "error": "INSUFFICIENT_STAFF" }
+    },
+    {
+      "name": "Lv.2 工房かつ従業員1名で中ロット30枚を受注できる",
+      "given": { "scaleLevel": 2, "hiredStaffCount": 1, "requestedLot": "30", "isDtfOrder": false, "dtfLineOwned": false },
+      "when": { "contract": "validateLotAcceptance" },
+      "expect": { "ok": true, "allowed": true, "requiredScaleLevel": 2, "requiredStaffCount": 1 }
+    },
+    {
+      "name": "Lv.1 スタッフ稼働中に軽微トラブルが発生すると完全停止（HALTED_TROUBLE）になり店長介入が必要",
+      "given": { "lineState": "AUTO_RUNNING", "staffLevel": 1, "severity": "MINOR", "roll": 0.1 },
+      "when": { "contract": "dispatchLineTrouble" },
+      "expect": { "ok": true, "nextState": "HALTED_TROUBLE", "requiresPlayerIntervention": true }
+    },
+    {
+      "name": "Lv.2 スタッフ稼働中に軽微トラブルで roll=0.59 (<0.6) なら自律復旧（SELF_RECOVERING）する",
+      "given": { "lineState": "AUTO_RUNNING", "staffLevel": 2, "severity": "MINOR", "roll": 0.59 },
+      "when": { "contract": "dispatchLineTrouble" },
+      "expect": { "ok": true, "nextState": "SELF_RECOVERING", "requiresPlayerIntervention": false }
+    },
+    {
+      "name": "Lv.2 スタッフ稼働中に軽微トラブルで roll=0.60 (>=0.6) なら完全停止する（境界値）",
+      "given": { "lineState": "AUTO_RUNNING", "staffLevel": 2, "severity": "MINOR", "roll": 0.6 },
+      "when": { "contract": "dispatchLineTrouble" },
+      "expect": { "ok": true, "nextState": "HALTED_TROUBLE", "requiresPlayerIntervention": true }
+    },
+    {
+      "name": "Lv.3 エース稼働中は重大トラブルでもライン停止せず自律復旧する",
+      "given": { "lineState": "AUTO_RUNNING", "staffLevel": 3, "severity": "MAJOR", "roll": 0.99 },
+      "when": { "contract": "dispatchLineTrouble" },
+      "expect": { "ok": true, "nextState": "SELF_RECOVERING", "requiresPlayerIntervention": false }
+    },
+    {
+      "name": "30枚ロット・歩留まり84%・ボディ単価600円・仮想2.0h・時給1100円・遅延ペナルティ0%の精算",
+      "given": {
+        "lotSize": 30,
+        "revenue": 105000,
+        "materialCost": 24000,
+        "unitBodyCost": 600,
+        "yieldRate": 0.84,
+        "virtualWorkHours": 2.0,
+        "staffHourlyWagesSum": 1100,
+        "haltDelayPenaltyRate": 0.0
+      },
+      "when": { "contract": "calculateLotSettlement" },
+      "expect": {
+        "ok": true,
+        "defectUnits": 5,
+        "defectLossCost": 3000,
+        "laborCost": 2200,
+        "delayPenalty": 0,
+        "netProfit": 75800
+      }
+    },
+    {
+      "name": "基準2枚完了後にLv.1スタッフへ中ロット30枚を委託すると1枚300秒(5分)で開始されプレイヤーは別案件を受注可能になる",
+      "given": {
+        "orderId": "order-coffee",
+        "lotSize": 30,
+        "masterCopiesDone": 2,
+        "targetStudioId": "B",
+        "staffId": "pack_staff",
+        "staffLevel": 1,
+        "studioBusy": false
+      },
+      "when": { "contract": "delegateLotToStaffLine" },
+      "expect": {
+        "ok": true,
+        "delegated": true,
+        "playerCanAcceptAnotherOrder": true,
+        "secPerSheet": 300,
+        "initialPhase": "SET_GARMENT"
+      }
+    },
+    {
+      "name": "稼働中のスタッフラインへ重複委託すると STAFF_LINE_BUSY で拒否される",
+      "given": {
+        "orderId": "order-band",
+        "lotSize": 30,
+        "masterCopiesDone": 2,
+        "targetStudioId": "B",
+        "staffId": "pack_staff",
+        "staffLevel": 2,
+        "studioBusy": true
+      },
+      "when": { "contract": "delegateLotToStaffLine" },
+      "expect": { "ok": false, "error": "STAFF_LINE_BUSY" }
+    }
+  ],
+  "out_of_scope": [
+    "3D WebGL 内装テーマ・小物メッシュのピクセル単位の視覚評価",
+    "Web Audio 効果音の主観的音質評価"
+  ],
+  "open_questions": []
+}

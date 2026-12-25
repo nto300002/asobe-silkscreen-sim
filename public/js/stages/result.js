@@ -21,6 +21,8 @@ export function renderResultStage({
   openCollectionModal,
   saveCurrentDesignToCollection,
   showTitleOverlay,
+  creditOrderProfitToEconomy,
+  openStudioManager,
 }) {
   studio.setStation("showcase");
   setGuideHidden(false);
@@ -70,6 +72,18 @@ export function renderResultStage({
       ? "「少し高めの見積もりだったので期待していましたが、仕上がりが目標基準に届きませんでした…」"
       : "「少し滲みやズレが気になりました。次回はさらに綺麗な仕上がりを期待しています。」";
 
+  let updatedBudget = null;
+  let skippedForDevTest = false;
+  if (!game.profitCreditedForOrder && typeof creditOrderProfitToEconomy === "function") {
+    game.profitCreditedForOrder = true;
+    const eco = creditOrderProfitToEconomy(game.profit);
+    if (eco?.skippedForDevTest) {
+      skippedForDevTest = true;
+    } else if (!eco?.skippedForNonManagement) {
+      updatedBudget = eco?.budget ?? null;
+    }
+  }
+
   const st = computeHourlyWageStats();
   const printTimeJp = formatRealTimeJp(st.totalSec);
   const drySum = game.lastDryingSummary;
@@ -114,20 +128,59 @@ export function renderResultStage({
         <span>回転台印刷・乾燥定着 (35%)${dryBadgeHtml}</span><strong>${game.scores.print} 点</strong>
         <span>片付け・雑巾版洗い (15%)</span><strong>${game.scores.cleanup} 点</strong>
         ${strictness > 1.02 ? `<span>高単価による厳格査定補正</span><strong style="color:#fde047;">素点 ${rawTotalScore}点 → ${totalScore}点（${strictness}倍）</strong>` : ""}
-        <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">獲得粗利</span>
+        <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">${game.lotSize >= 10 ? `ロット純利益（${game.lotSize.toLocaleString()}枚）` : "獲得粗利"}</span>
         <strong style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);color:#86efac;">¥${game.profit.toLocaleString()}</strong>
         <span style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">${uiIcon("timer", 14)} 印刷時給${st.isArtisan ? `【${uiIcon("flame", 13)} 職人厳格基準】` : ""}（印刷〜梱包 ${printTimeJp}）</span>
         <strong style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);color:#fde047;">¥${st.hourlyWage.toLocaleString()} / 時（${st.rank}）</strong>
       </div>
     </div>
 
+    ${
+      game.lotSize >= 10 && game.lotSettlement
+        ? `
+      <div class="card-box" style="border-color:rgba(251,191,36,0.45);">
+        <div class="meter-label">
+          <span>🏭 ロット量産 収支内訳（${game.lotSettlement.tier?.label || `${game.lotSize}枚`}）</span>
+          <strong style="color:#fde68a;">歩留まり ${Math.round((game.lotSettlement.yieldRate || 0) * 100)}%</strong>
+        </div>
+        <div class="score-grid" style="margin-top:6px;">
+          <span>売上（品質係数 x${(game.lotSettlement.masterQualityMult || 1).toFixed(2)}）</span><strong>¥${(game.lotSettlement.revenue || 0).toLocaleString()}</strong>
+          <span>材料・ボディ原価</span><strong>-¥${(game.lotSettlement.materialCost || 0).toLocaleString()}</strong>
+          <span>不良ロス（予備ボディ ${game.lotSettlement.defectUnits || 0}枚分）</span><strong style="color:#fca5a5;">-¥${(game.lotSettlement.defectLossCost || 0).toLocaleString()}</strong>
+          <span>スタッフ人件費</span><strong>-¥${(game.lotSettlement.laborCost || 0).toLocaleString()}</strong>
+          ${game.lotSettlement.delayPenalty > 0 ? `<span>トラブル停止遅延ペナルティ</span><strong style="color:#fca5a5;">-¥${game.lotSettlement.delayPenalty.toLocaleString()}</strong>` : ""}
+          <span style="padding-top:4px;border-top:1px solid rgba(255,255,255,0.1);">工房純利益</span>
+          <strong style="padding-top:4px;border-top:1px solid rgba(255,255,255,0.1);color:#4ade80;">¥${(game.lotSettlement.netProfit || 0).toLocaleString()}</strong>
+        </div>
+        ${
+          game.lotSettlement.ojtExpGained
+            ? `<div style="margin-top:6px;font-size:11.5px;color:#7dd3fc;">✨ スタッフOJT経験値 +${game.lotSettlement.ojtExpGained}${game.lotSettlement.leveledUpNames?.length ? ` ／ 昇格: ${game.lotSettlement.leveledUpNames.join("・")}` : ""}</div>`
+            : ""
+        }
+      </div>
+    `
+        : ""
+    }
+
     <div id="save-status" style="font-size:12px;color:#cbd5e1;text-align:center;">
+      ${
+        skippedForDevTest
+          ? `<span style="color:#94a3b8;">DEVテスト中のため工房資金への自動計上はスキップされました</span><br />`
+          : updatedBudget !== null
+            ? `<strong style="color:#fde68a;">工房資金に +¥${Math.max(0, Math.round(game.profit || 0)).toLocaleString()} を計上！（所持予算：¥${updatedBudget.toLocaleString()}）</strong><br />`
+            : ""
+      }
       未保存です（作品コレクション・スコアは自動保存されません）
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
       <button class="btn btn-ok btn-full" id="btn-save-and-exit" type="button">💾 保存して終了する</button>
       <button class="btn btn-ghost btn-full" id="btn-exit-without-save" type="button">保存せず終了する</button>
     </div>
+    ${
+      typeof openStudioManager === "function"
+        ? `<button class="btn btn-primary btn-full btn-sm" id="btn-result-studio-manager" type="button">${uiIcon("sparkles", 14)} 工房をアップグレード・模様替えする</button>`
+        : ""
+    }
     <button class="btn btn-ghost btn-full btn-sm" id="btn-result-collection" type="button">🖼 コレクションを見る</button>
   `;
 
@@ -138,6 +191,9 @@ export function renderResultStage({
 
   panel.querySelector("#btn-result-collection").addEventListener("click", () => {
     openCollectionModal();
+  });
+  panel.querySelector("#btn-result-studio-manager")?.addEventListener("click", () => {
+    openStudioManager?.("scale");
   });
 
   btnSaveExit.addEventListener("click", async () => {

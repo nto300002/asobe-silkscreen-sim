@@ -723,7 +723,7 @@ export function renderDryingStage(deps) {
           });
         } else {
           playStepClearEffect("乾燥・熱定着完了！", () => {
-            game.printSubstep = "pack";
+            game.printSubstep = game.lotSize >= 10 && !game.massProductionDone ? "mass_production" : "pack";
             drawPrintSubstep();
           });
         }
@@ -797,7 +797,7 @@ export function renderDryingStage(deps) {
     }
 
     game.dryerAnimId = setInterval(() => {
-      progress += stepDelta;
+      progress += stepDelta * (!game.artisanMode && game.autoFlashEnabled ? 1.43 : 1.0);
       const clamped = Math.min(1, progress);
       const pct = Math.round(clamped * 100);
       studio.setDryerAnimation(dryer.id, clamped);
@@ -877,7 +877,7 @@ export function renderDryingStage(deps) {
       });
     } else {
       playStepClearEffect("乾燥・熱定着完了！", () => {
-        game.printSubstep = "pack";
+        game.printSubstep = game.lotSize >= 10 && !game.massProductionDone ? "mass_production" : "pack";
         drawPrintSubstep();
       });
     }

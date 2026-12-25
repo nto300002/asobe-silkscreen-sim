@@ -30,7 +30,8 @@ export const DEV_STAGES = [
   { label: "6-4.インク", step: "print", sub: "ink" },
   { label: "6-5.スキージ", step: "print", sub: "squeegee" },
   { label: "6-6.乾燥機", step: "print", sub: "dry" },
-  { label: "6-7.納品梱包", step: "print", sub: "pack" },
+  { label: "6-7.量産ライン", step: "print", sub: "mass_production" },
+  { label: "6-8.納品梱包", step: "print", sub: "pack" },
   { label: "7-1.インク回収", step: "cleanup", sub: "scrape" },
   { label: "7-2.雑巾版洗", step: "cleanup", sub: "wash" },
   { label: "7-3.乾燥収納", step: "cleanup", sub: "tidy" },
@@ -64,12 +65,20 @@ export function createDevTools(deps) {
     updateToolSwitchBar,
     setGuideHidden,
     onDevTestActiveChange,
+    openStudioManager,
+    openDevStaffWatch,
+    getEconomy,
+    setEconomy,
+    onDevAppearanceChange,
+    getStudioAppearance,
     dtfCtrl: injectedDtfCtrl,
   } = deps;
 
   const devEntryBox = document.getElementById("dev-entry-box");
   const devBar = document.getElementById("dev-bar");
   const devOrderSelect = document.getElementById("dev-order-select");
+  const devLotSelect = document.getElementById("dev-lot-select");
+  const devScaleSelect = document.getElementById("dev-scale-select");
   const devStageBtns = document.getElementById("dev-stage-btns");
   const devBtnModeSilk = document.getElementById("dev-btn-mode-silk");
   const devBtnModeDtf = document.getElementById("dev-btn-mode-dtf");
@@ -136,19 +145,26 @@ export function createDevTools(deps) {
     devOrderSelect.value = targetId;
   }
 
+  function getSelectedDevLot() {
+    const val = Number(devLotSelect?.value);
+    return Number.isFinite(val) && val >= 2 ? val : 2;
+  }
+
   function launchSelectedDevOrder() {
     const order = getSelectedDevOrder();
+    const lotSize = getSelectedDevLot();
     renderDevStageButtons(order);
     devBar?.classList.remove("hidden");
     if (checkIsDtf(order)) {
       cleanupActiveStage();
+      game.lotSize = lotSize;
       dtfCtrl.startDtfOrder(order, "dtf_quote");
       return;
     }
     dtfCtrl.cleanup();
     const curStep = String(game.step || "").startsWith("dtf_") ? "quote" : game.step || "quote";
     const curSub = curStep === "print" ? game.printSubstep : curStep === "cleanup" ? game.cleanupSubstep : null;
-    startOrder(order);
+    startOrder(order, false, lotSize);
     jumpToDevStage(curStep, curSub);
   }
 
@@ -312,6 +328,16 @@ export function createDevTools(deps) {
         game.printedCount = 0;
         resetSqueegeeGarmentState();
       }
+      if (sub === "mass_production") {
+        let lot = getSelectedDevLot();
+        if (lot < 10) {
+          lot = 30;
+          if (devLotSelect) devLotSelect.value = "30";
+        }
+        game.lotSize = lot;
+        game.massProductionDone = false;
+        game.lotSettlement = null;
+      }
       drawPrintSubstep();
     } else if (step === "cleanup" && sub) {
       ensurePostMaskingApplied();
@@ -359,7 +385,7 @@ export function createDevTools(deps) {
       renderDevStageButtons(order);
       devBar?.classList.remove("hidden");
       dtfCtrl.cleanup();
-      startOrder(order);
+      startOrder(order, false, getSelectedDevLot());
       jumpToDevStage("quote");
     });
 
@@ -369,12 +395,41 @@ export function createDevTools(deps) {
       renderDevStageButtons(order);
       devBar?.classList.remove("hidden");
       cleanupActiveStage();
+      game.lotSize = getSelectedDevLot();
       dtfCtrl.startDtfOrder(order, "dtf_quote");
     });
 
     devOrderSelect?.addEventListener("change", () => {
       launchSelectedDevOrder();
     });
+
+    devLotSelect?.addEventListener("change", () => {
+      const lot = getSelectedDevLot();
+      game.lotSize = lot;
+      game.massProductionDone = false;
+      game.lotSettlement = null;
+      if (game.step === "print" && game.printSubstep === "mass_production") {
+        if (lot >= 10) {
+          jumpToDevStage("print", "mass_production");
+        } else {
+          jumpToDevStage("print", "pack");
+        }
+      }
+    });
+
+    if (devScaleSelect && typeof getEconomy === "function") {
+      const curEco = getEconomy();
+      if (curEco?.scaleLevel) devScaleSelect.value = String(curEco.scaleLevel);
+      devScaleSelect.addEventListener("change", () => {
+        const nextLv = Math.max(1, Math.min(5, Number(devScaleSelect.value) || 1));
+        const eco = getEconomy();
+        if (!eco) return;
+        setEconomy?.({ ...eco, scaleLevel: nextLv });
+        if (game.step === "print" && game.printSubstep === "mass_production") {
+          jumpToDevStage("print", "mass_production");
+        }
+      });
+    }
 
     document.getElementById("btn-open-dev-test")?.addEventListener("click", () => {
       onDevTestActiveChange(true);
@@ -383,7 +438,7 @@ export function createDevTools(deps) {
       renderDevStageButtons(order);
       devBar?.classList.remove("hidden");
       dtfCtrl.cleanup();
-      startOrder(order);
+      startOrder(order, false, getSelectedDevLot());
       jumpToDevStage("quote");
     });
 
@@ -394,7 +449,56 @@ export function createDevTools(deps) {
       renderDevStageButtons(order);
       devBar?.classList.remove("hidden");
       cleanupActiveStage();
+      game.lotSize = getSelectedDevLot();
       dtfCtrl.startDtfOrder(order, "dtf_quote");
+    });
+
+    const devThemeSelect = document.getElementById("dev-theme-select");
+    const devBtnDecorToggle = document.getElementById("dev-btn-decor-toggle");
+    let devDecorAllOn = false;
+
+    const syncDevAppearanceControls = () => {
+      const cur = typeof getStudioAppearance === "function" ? getStudioAppearance() : null;
+      if (devThemeSelect && cur?.theme) {
+        devThemeSelect.value = cur.theme;
+      }
+      devDecorAllOn = Boolean(cur?.enabledDecor?.length);
+      if (devBtnDecorToggle) {
+        devBtnDecorToggle.textContent = devDecorAllOn ? "🪴 装飾: ON (全6種)" : "🪴 装飾: OFF";
+        devBtnDecorToggle.className = `btn btn-sm ${devDecorAllOn ? "btn-ok" : "btn-ghost"}`;
+      }
+    };
+    syncDevAppearanceControls();
+
+    devThemeSelect?.addEventListener("change", () => {
+      onDevAppearanceChange?.({
+        theme: devThemeSelect.value,
+        allDecor: devDecorAllOn,
+      });
+    });
+
+    devBtnDecorToggle?.addEventListener("click", () => {
+      devDecorAllOn = !devDecorAllOn;
+      devBtnDecorToggle.textContent = devDecorAllOn ? "🪴 装飾: ON (全6種)" : "🪴 装飾: OFF";
+      devBtnDecorToggle.className = `btn btn-sm ${devDecorAllOn ? "btn-ok" : "btn-ghost"}`;
+      onDevAppearanceChange?.({
+        theme: devThemeSelect?.value || "garage",
+        allDecor: devDecorAllOn,
+      });
+    });
+
+    document.getElementById("btn-open-dev-decor")?.addEventListener("click", () => {
+      openStudioManager?.("decor");
+    });
+
+    document.getElementById("dev-btn-decor")?.addEventListener("click", () => {
+      openStudioManager?.("decor");
+    });
+
+    document.getElementById("dev-btn-staff-watch")?.addEventListener("click", () => {
+      const order = getSelectedDevOrder();
+      const lot = Math.max(10, getSelectedDevLot());
+      openDevStaffWatch?.(order, lot);
     });
 
     document.getElementById("dev-btn-reset")?.addEventListener("click", () => {
@@ -410,7 +514,7 @@ export function createDevTools(deps) {
       dtfCtrl.cleanup();
       const curStep = String(game.step || "").startsWith("dtf_") ? "quote" : game.step || "quote";
       const curSub = curStep === "print" ? game.printSubstep : curStep === "cleanup" ? game.cleanupSubstep : null;
-      startOrder(order);
+      startOrder(order, false, getSelectedDevLot());
       jumpToDevStage(curStep, curSub);
     });
 
