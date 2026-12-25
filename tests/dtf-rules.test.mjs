@@ -9,6 +9,9 @@ import {
   checkGangSheetOverlap,
   evaluateYieldTier,
   detectHorizontalSymmetryFromRgba,
+  detectVerticalSymmetryFromRgba,
+  detectBidirectionalSymmetryFromRgba,
+  evaluateScreenRegScore,
   evaluateDtfRipSettings,
   evaluateGangSheetLayout,
   buildAutoRoughLayout,
@@ -249,6 +252,40 @@ test("Symmetry detector: distinguishes symmetric, off-center symmetric, and smal
   });
   const textRes = detectHorizontalSymmetryFromRgba(withSmallText, W, H);
   assert.equal(textRes.isSymmetric, false, "Local block check must catch small asymmetric text region");
+
+  // 4. Bidirectional (H + V) symmetry detector:
+  // Centered circle is symmetric BOTH horizontally and vertically
+  const biSym = detectBidirectionalSymmetryFromRgba(sym, W, H);
+  assert.equal(biSym.isHorizontalSymmetric, true);
+  assert.equal(biSym.isVerticalSymmetric, true);
+  assert.equal(biSym.isBothSymmetric, true);
+
+  // Horizontal-only symmetric (top half filled, bottom half empty) -> NOT vertically symmetric -> isBothSymmetric === false
+  const hOnly = makeBuf((x, y) => (y < 12 && x >= 10 && x <= 21 ? [20, 184, 166, 255] : [0, 0, 0, 0]));
+  const biHOnly = detectBidirectionalSymmetryFromRgba(hOnly, W, H);
+  assert.equal(biHOnly.isHorizontalSymmetric, true);
+  assert.equal(biHOnly.isVerticalSymmetric, false);
+  assert.equal(biHOnly.isBothSymmetric, false);
+
+  // 5. STEP 6-1 Screen Registration Score:
+  // Upside-down (isInverted180=true) -> full score (0 penalty)
+  const okInv = evaluateScreenRegScore({ errXmm: 0, errYmm: 0, isInverted180: true, isBothSymmetric: false });
+  assert.equal(okInv.totalScore, 100);
+  assert.equal(okInv.orientationOk, true);
+  assert.equal(okInv.orientationPenalty, 0);
+
+  // Right-side-up (isInverted180=false) on asymmetric design -> penalized -35
+  const wrongAsym = evaluateScreenRegScore({ errXmm: 0, errYmm: 0, isInverted180: false, isBothSymmetric: false });
+  assert.equal(wrongAsym.orientationOk, false);
+  assert.equal(wrongAsym.orientationPenalty, 35);
+  assert.equal(wrongAsym.totalScore, 65);
+
+  // Right-side-up (isInverted180=false) on BOTH H & V symmetric design -> NO orientation penalty!
+  const exemptSym = evaluateScreenRegScore({ errXmm: 0, errYmm: 0, isInverted180: false, isBothSymmetric: true });
+  assert.equal(exemptSym.orientationOk, true);
+  assert.equal(exemptSym.symmetryExempt, true);
+  assert.equal(exemptSym.orientationPenalty, 0);
+  assert.equal(exemptSym.totalScore, 100);
 });
 
 test("Inspection Quiz matrix: handles aligned, flipped, false-symmetric, and true-symmetric orders", () => {

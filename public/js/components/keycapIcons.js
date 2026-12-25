@@ -9,6 +9,7 @@ const KEY_SPECS = {
   T: { label: "T", w: 26, canonical: "t" },
   F: { label: "F", w: 26, canonical: "f" },
   O: { label: "O", w: 26, canonical: "o" },
+  R: { label: "R", w: 26, canonical: "r" },
   A: { label: "A", w: 24, canonical: "a" },
   D: { label: "D", w: 24, canonical: "d" },
   W: { label: "W", w: 24, canonical: "w" },
@@ -109,10 +110,10 @@ export function createKeycapElement(keyName, opts = {}) {
 // gameplay controls (tool-switch-bar, stage-panel-body, HUDs, or [data-kbd-shortcut])
 // so numeric counts like "トート (2)" or "エプロン (1)" are NEVER mistaken for hotkeys.
 const NAMED_SHORTCUT_TOKEN_RE =
-  /([(\[]\s*(?:H|T|F|O|Esc|Enter|Space)\s*[)\]]|\(\s*←\/→・A\/D\s*\)|\(\s*↑\/↓・W\/S\s*\)|\(\s*T\s*で開閉\s*\)|•\s*F(?=[）)])|Space切替|Enter確定|\bEnter:\s*|\bH:\s*(?=詳細ガイド)|\bO:\s*(?=白枠))/g;
+  /([(\[]\s*(?:H|T|F|O|R|Esc|Enter|Space)\s*[)\]]|\(\s*←\/→・A\/D\s*\)|\(\s*↑\/↓・W\/S\s*\)|\(\s*T\s*で開閉\s*\)|•\s*F(?=[）)])|Space切替|Enter確定|\bEnter:\s*|\bH:\s*(?=詳細ガイド)|\bO:\s*(?=白枠))/g;
 
 const FULL_SHORTCUT_TOKEN_RE =
-  /([(\[]\s*(?:H|T|F|O|Esc|Enter|Space|[1-5])\s*[)\]]|\(\s*←\/→・A\/D\s*\)|\(\s*↑\/↓・W\/S\s*\)|\(\s*T\s*で開閉\s*\)|•\s*F(?=[）)])|Space切替|Enter確定|\bEnter:\s*|\bH:\s*(?=詳細ガイド)|\bO:\s*(?=白枠))/g;
+  /([(\[]\s*(?:H|T|F|O|R|Esc|Enter|Space|[1-5])\s*[)\]]|\(\s*←\/→・A\/D\s*\)|\(\s*↑\/↓・W\/S\s*\)|\(\s*T\s*で開閉\s*\)|•\s*F(?=[）)])|Space切替|Enter確定|\bEnter:\s*|\bH:\s*(?=詳細ガイド)|\bO:\s*(?=白枠))/g;
 
 // Containers where 1-5 number keys are genuinely bound in app.js keydown handlers.
 // Note: #stage-panel-body is intentionally EXCLUDED so numeric counts/labels inside
@@ -164,8 +165,8 @@ function buildFragmentForToken(token, { size = "md", accent = false } = {}) {
   const addKey = (k, extra = {}) => frag.appendChild(createKeycapElement(k, { size, accent, ...extra }));
   const addTxt = (t) => frag.appendChild(document.createTextNode(t));
 
-  // Single key in parens or brackets: (H), [Space], (Enter), (1)-(5), etc.
-  const single = token.match(/^[(\[]\s*(H|T|F|O|Esc|Enter|Space|[1-5])\s*[)\]]$/);
+  // Single key in parens or brackets: (H), (R), [Space], (Enter), (1)-(5), etc.
+  const single = token.match(/^[(\[]\s*(H|T|F|O|R|Esc|Enter|Space|[1-5])\s*[)\]]$/);
   if (single) {
     addKey(single[1]);
     return frag;

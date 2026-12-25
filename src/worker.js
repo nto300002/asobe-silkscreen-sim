@@ -669,7 +669,7 @@ async function handlePatchMe(request, env) {
       if (typeof rawVal === "boolean") {
         nextPrefs[key] = rawVal;
       } else if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
-        nextPrefs[key] = key === "reputation" ? clampInt(rawVal, 0, 100, 50) : rawVal;
+        nextPrefs[key] = key === "reputation" ? clampInt(rawVal, 0, 1000, 50) : rawVal;
       } else if (typeof rawVal === "string") {
         nextPrefs[key] = rawVal.slice(0, 200);
       } else if (key === "studioEconomy" && rawVal && typeof rawVal === "object" && !Array.isArray(rawVal)) {

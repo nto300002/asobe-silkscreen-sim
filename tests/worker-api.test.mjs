@@ -585,7 +585,7 @@ test("POST /api/scores applies quoteStrictness (>=1.0) consistently and blocks i
   assert.equal(cheatBody.record.stars, 4);
 });
 
-test("PATCH /api/me clamps preferences.reputation to [0, 100] and isolates per user", async () => {
+test("PATCH /api/me clamps preferences.reputation to [0, 1000] and isolates per user", async () => {
   const db = createMockDB();
   const env = { DB: db, AUTH_MODE: "mock" };
 
@@ -609,17 +609,17 @@ test("PATCH /api/me clamps preferences.reputation to [0, 100] and isolates per u
   );
   const cookieB = extractCookiePair(loginB, "ss_session");
 
-  // user_a sets reputation = 135 -> clamped to 100
+  // user_a sets reputation = 1350 -> clamped to 1000
   const patchA = await worker.fetch(
     new Request("http://localhost:8787/api/me", {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Cookie: cookieA },
-      body: JSON.stringify({ preferences: { reputation: 135 } }),
+      body: JSON.stringify({ preferences: { reputation: 1350 } }),
     }),
     env
   );
   assert.equal(patchA.status, 200);
-  assert.equal((await patchA.json()).user.preferences.reputation, 100);
+  assert.equal((await patchA.json()).user.preferences.reputation, 1000);
 
   // user_b sets reputation = -20 -> clamped to 0
   const patchB = await worker.fetch(
@@ -640,7 +640,7 @@ test("PATCH /api/me clamps preferences.reputation to [0, 100] and isolates per u
   const meB = await (
     await worker.fetch(new Request("http://localhost:8787/api/auth/me", { headers: { Cookie: cookieB } }), env)
   ).json();
-  assert.equal(meA.user.preferences.reputation, 100);
+  assert.equal(meA.user.preferences.reputation, 1000);
   assert.equal(meB.user.preferences.reputation, 0);
 });
 

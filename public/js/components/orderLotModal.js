@@ -299,7 +299,7 @@ export function createOrderLotModal({
             <div><span>売上見込み</span><strong>${fmtYen(preview.revenue)}</strong></div>
             <div><span>材料・ボディ原価</span><strong>-${fmtYen(preview.materialCost)}</strong></div>
             <div><span>人件費目安</span><strong>-${fmtYen(preview.laborCost)}</strong></div>
-            <div><span>不良ロス目安 (${Math.round(preview.yieldRate * 100)}%)</span><strong>-${fmtYen(preview.defectLossCost)}</strong></div>
+            <div><span>不良ロス目安 (不良率 ${Math.max(0, 100 - Math.round(preview.yieldRate * 100))}%)</span><strong>-${fmtYen(preview.defectLossCost)}</strong></div>
           </div>
           <div class="olm-summary-foot">
             <span>見込み工房純利益</span>

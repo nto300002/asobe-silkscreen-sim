@@ -55,7 +55,9 @@ export function computeColorMatchPct(hexA, hexB) {
   return Math.max(0, Math.min(100, Math.round(100 - (dist / 441.67) * 145)));
 }
 
-function createInkActions({ game, studio, onRefresh }) {
+export const CUSTOM_INK_BUY_COST = 1500;
+
+function createInkActions({ game, studio, onRefresh, onPurchaseCustomInk }) {
   const o = game.order;
   return {
     selectPreset(ink) {
@@ -87,6 +89,15 @@ function createInkActions({ game, studio, onRefresh }) {
       studio.setActiveInkColor(game.activeInkHex);
       onRefresh();
     },
+    buyExactCustomInk() {
+      const ok = typeof onPurchaseCustomInk === "function" ? onPurchaseCustomInk(CUSTOM_INK_BUY_COST) : true;
+      if (ok === false) return;
+      game.activeInkHex = o.inkColor;
+      game.activeInkName = o.inkName || "特注インク";
+      game.customInkPurchased = true;
+      studio.setActiveInkColor(o.inkColor);
+      onRefresh();
+    },
     setThickness(thickId) {
       game.oilInkThickness = thickId;
       onRefresh();
@@ -112,7 +123,14 @@ function normalizeInkSelectionContext(game) {
   return { o, allowMix, matchPct, currentThickId };
 }
 
-export function renderHandInkPaletteUI({ handInkPalette, titleOverlay, game, studio, onRefresh }) {
+export function renderHandInkPaletteUI({
+  handInkPalette,
+  titleOverlay,
+  game,
+  studio,
+  onRefresh,
+  onPurchaseCustomInk,
+}) {
   if (!handInkPalette) return;
   const inGame = titleOverlay.classList.contains("hidden");
   const show =
@@ -129,7 +147,7 @@ export function renderHandInkPaletteUI({ handInkPalette, titleOverlay, game, stu
   }
 
   const { o, allowMix, matchPct, currentThickId } = normalizeInkSelectionContext(game);
-  const actions = createInkActions({ game, studio, onRefresh });
+  const actions = createInkActions({ game, studio, onRefresh, onPurchaseCustomInk });
 
   handInkPalette.classList.remove("hidden");
   handInkPalette.innerHTML = `
@@ -170,7 +188,14 @@ export function renderHandInkPaletteUI({ handInkPalette, titleOverlay, game, stu
         <span class="hip-preview-blob" style="background:${game.activeInkHex};" title="現在の色"></span>
         <strong style="color:${matchPct >= 82 ? "#86efac" : "#fde047"};${game.artisanMode ? "display:none;" : ""}">一致 ${matchPct}%</strong>
       </div>
-      <button class="btn btn-primary btn-sm" id="hip-confirm" type="button">✓ この色を選択</button>
+      <div style="display:flex;align-items:center;gap:6px;">
+        ${
+          allowMix && matchPct < 98
+            ? `<button class="btn btn-uv btn-sm" id="hip-buy-exact-ink" type="button" title="¥${CUSTOM_INK_BUY_COST.toLocaleString()}を消費して目標と完全一致する特注インクを購入">💰 特注色を購入 (¥${CUSTOM_INK_BUY_COST.toLocaleString()})</button>`
+            : ""
+        }
+        <button class="btn btn-primary btn-sm" id="hip-confirm" type="button">✓ この色を選択</button>
+      </div>
     </div>
   `;
 
@@ -210,6 +235,7 @@ export function renderHandInkPaletteUI({ handInkPalette, titleOverlay, game, stu
 
   handInkPalette.querySelector("#hip-preset")?.addEventListener("click", () => actions.switchMode("preset"));
   handInkPalette.querySelector("#hip-mix")?.addEventListener("click", () => actions.switchMode("mix"));
+  handInkPalette.querySelector("#hip-buy-exact-ink")?.addEventListener("click", () => actions.buyExactCustomInk());
   handInkPalette.querySelector("#hip-confirm")?.addEventListener("click", () => actions.confirmColor());
 }
 
@@ -221,9 +247,10 @@ export function renderPanelInkSelectUI({
   totalCoatPasses,
   setHint,
   onRefresh,
+  onPurchaseCustomInk,
 }) {
   const { o, allowMix, matchPct, currentThickId } = normalizeInkSelectionContext(game);
-  const actions = createInkActions({ game, studio, onRefresh });
+  const actions = createInkActions({ game, studio, onRefresh, onPurchaseCustomInk });
 
   setHint(`${coatTag ? coatTag + " " : ""}アームを下ろした状態でインク準備！既製色または混色で「${o.inkName}」を作ろう`);
 
@@ -253,6 +280,17 @@ export function renderPanelInkSelectUI({
         <span style="display:flex;align-items:center;gap:6px;">現在 <i id="cur-ink-dot" style="display:inline-block;width:16px;height:16px;border-radius:4px;background:${game.activeInkHex};border:1px solid #fff;"></i></span>
         <strong id="ink-match-pct" style="color:${matchPct >= 82 ? "#86efac" : "#fde68a"}">一致度 ${matchPct}%</strong>
       </div>
+      ${
+        allowMix && matchPct < 98
+          ? `
+        <button class="btn btn-uv btn-full" id="btn-buy-exact-ink" type="button" style="margin-top:8px;">
+          💰 同じ色の特注インクを購入する（¥${CUSTOM_INK_BUY_COST.toLocaleString()}・一致度100%）
+        </button>
+      `
+          : allowMix && game.customInkPurchased
+            ? `<div style="margin-top:6px;font-size:11.5px;color:#86efac;font-weight:700;">✓ 特注インク購入済み（一致度100%）</div>`
+            : ""
+      }
     </div>
 
     ${
@@ -318,5 +356,6 @@ export function renderPanelInkSelectUI({
 
   panel.querySelector("#btn-ink-preset")?.addEventListener("click", () => actions.switchMode("preset"));
   panel.querySelector("#btn-ink-mix")?.addEventListener("click", () => actions.switchMode("mix"));
+  panel.querySelector("#btn-buy-exact-ink")?.addEventListener("click", () => actions.buyExactCustomInk());
   panel.querySelector("#btn-ink-to-stir")?.addEventListener("click", () => actions.confirmColor());
 }

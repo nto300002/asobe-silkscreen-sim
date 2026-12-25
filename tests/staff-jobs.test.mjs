@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
 import {
   computeSecPerSheet,
   computeTwoStrokeSqueegeeNormY,
@@ -175,4 +178,155 @@ test("Individual staff names and busy-staff exclusivity prevent double assignmen
   });
   assert.deepEqual(job2.assignedStaffIds, ["plate_staff"]);
   assert.equal(job2.staffId, "plate_staff");
+});
+
+test("Studio staff roaming & spectate poses never penetrate platens or studio obstacles", () => {
+  const staffSrc = fs.readFileSync(
+    path.resolve("public/js/scene/studioStaff.js"),
+    "utf8"
+  );
+  const stripped = staffSrc
+    .replace(/^\s*import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "")
+    .replace(/\bexport\s+(?=(?:async\s+)?(?:function|class|const|let|var)\b)/g, "");
+
+  class Vec3 {
+    constructor(x = 0, y = 0, z = 0) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+    }
+    set(x, y, z) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      return this;
+    }
+    copy(v) {
+      this.x = v.x;
+      this.y = v.y;
+      this.z = v.z;
+      return this;
+    }
+  }
+  class Obj3D {
+    constructor() {
+      this.position = new Vec3();
+      this.rotation = { x: 0, y: 0, z: 0, order: "XYZ", set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
+      this.scale = new Vec3(1, 1, 1);
+      this.children = [];
+      this.visible = true;
+      this.userData = {};
+    }
+    add(...items) {
+      this.children.push(...items);
+      return this;
+    }
+    clone() {
+      return new Obj3D();
+    }
+  }
+  const THREE = {
+    Group: Obj3D,
+    Mesh: class extends Obj3D {
+      constructor(g, m) {
+        super();
+        this.geometry = g;
+        this.material = m;
+      }
+    },
+    MeshStandardMaterial: class {
+      constructor(opts = {}) {
+        Object.assign(this, opts);
+      }
+    },
+    MeshBasicMaterial: class {
+      constructor(opts = {}) {
+        Object.assign(this, opts);
+      }
+    },
+    BoxGeometry: class {},
+    CylinderGeometry: class {},
+    SphereGeometry: class {},
+    CapsuleGeometry: class {},
+    ConeGeometry: class {},
+    TorusGeometry: class {},
+    RingGeometry: class {},
+    PlaneGeometry: class {},
+    Vector2: class { constructor(x = 0, y = 0) { this.x = x; this.y = y; } },
+    LatheGeometry: class {},
+    DoubleSide: 2,
+  };
+
+  const sandbox = { THREE, Math, Object, Array, Number, Boolean, String, console };
+  vm.runInNewContext(
+    stripped +
+      "\nthis.__exports = { STUDIO_OBSTACLES, STAFF_BODY_RADIUS, resolveStaffObstacleCollision, buildStudioStaffAvatars, applyStudioStaffVisibility, updateStudioStaffAnimation, applyStaffSpectatePose };",
+    sandbox
+  );
+  const {
+    STUDIO_OBSTACLES,
+    STAFF_BODY_RADIUS,
+    resolveStaffObstacleCollision,
+    buildStudioStaffAvatars,
+    applyStudioStaffVisibility,
+    updateStudioStaffAnimation,
+    applyStaffSpectatePose,
+  } = sandbox.__exports;
+
+  // 1) Direct collision push-out from inside the front platen
+  const pushed = resolveStaffObstacleCollision(2.4, 2.4, STAFF_BODY_RADIUS);
+  assert.equal(pushed.collided, true);
+  const stillInside = resolveStaffObstacleCollision(pushed.x, pushed.z, STAFF_BODY_RADIUS - 0.005);
+  assert.equal(stillInside.collided, false);
+
+  // 2) Build all 3 staff avatars and simulate 200 seconds of roaming
+  const fakeScene = new Obj3D();
+  const rig = buildStudioStaffAvatars(fakeScene);
+  applyStudioStaffVisibility(
+    rig,
+    [
+      { id: "pack_staff", hired: true, level: 1 },
+      { id: "plate_staff", hired: true, level: 2 },
+      { id: "print_assist", hired: true, level: 3 },
+    ],
+    []
+  );
+
+  for (let step = 0; step <= 2000; step++) {
+    const t = step * 0.1;
+    updateStudioStaffAnimation(rig, t);
+    for (const [id, av] of Object.entries(rig.avatars)) {
+      for (const obs of STUDIO_OBSTACLES) {
+        const cx = Math.max(obs.minX, Math.min(av.root.position.x, obs.maxX));
+        const cz = Math.max(obs.minZ, Math.min(av.root.position.z, obs.maxZ));
+        const dist = Math.hypot(av.root.position.x - cx, av.root.position.z - cz);
+        assert.ok(
+          dist >= STAFF_BODY_RADIUS - 0.02,
+          `Staff ${id} clipped obstacle ${obs.id} at t=${t.toFixed(1)}s: pos=(${av.root.position.x.toFixed(2)}, ${av.root.position.z.toFixed(2)}), dist=${dist.toFixed(3)}`
+        );
+      }
+    }
+  }
+
+  // 3) Verify spectate working poses stay clear of front platen & ink table across all phases
+  const phases = ["SET_GARMENT", "PLACE_INK", "ARM_DOWN", "SQUEEGEE_PULL", "ARM_UP", "DRY_CURE"];
+  const pressObstacles = STUDIO_OBSTACLES.filter(
+    (o) => o.id === "press_front_platen" || o.id === "press_lr_platens" || o.id === "ink_side_table"
+  );
+  for (const phase of phases) {
+    for (let i = 0; i <= 20; i++) {
+      const p = i / 20;
+      applyStaffSpectatePose(rig, { staffId: "pack_staff", phase, phaseProgress: p, squeegeeNormY: p });
+      const av = rig.avatars.pack_staff;
+      for (const obs of pressObstacles) {
+        const cx = Math.max(obs.minX, Math.min(av.root.position.x, obs.maxX));
+        const cz = Math.max(obs.minZ, Math.min(av.root.position.z, obs.maxZ));
+        const dist = Math.hypot(av.root.position.x - cx, av.root.position.z - cz);
+        assert.ok(
+          dist >= 0.28,
+          `Spectate staff clipped ${obs.id} in ${phase} p=${p}: pos=(${av.root.position.x.toFixed(2)}, ${av.root.position.z.toFixed(2)}), dist=${dist.toFixed(3)}`
+        );
+      }
+    }
+  }
 });

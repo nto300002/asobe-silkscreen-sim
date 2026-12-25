@@ -542,10 +542,12 @@ test("Regression: keycapIcons.js never converts numeric counts like (1)/(2) on f
     const filterChip = makeMockNode("button", { classes: ["order-filter-chip"], text: "トート (2)", noKeycap: true });
     const genericCountBtn = makeMockNode("button", { text: "エプロン (1)" });
     const toolShortcutBtn = makeMockNode("button", { id: "ts-pd-touch", text: "手で確認 (1)", inShortcutScope: true });
+    const flipShortcutBtn = makeMockNode("button", { id: "btn-reg-side-flip", text: "⇅ 版の上下を反転 (R)" });
 
     hydrateKeycaps(filterChip);
     hydrateKeycaps(genericCountBtn);
     hydrateKeycaps(toolShortcutBtn);
+    hydrateKeycaps(flipShortcutBtn);
 
     assert.equal(filterChip.childNodes.length, 1);
     assert.equal(filterChip.childNodes[0].nodeValue, "トート (2)");
@@ -554,6 +556,10 @@ test("Regression: keycapIcons.js never converts numeric counts like (1)/(2) on f
     assert.ok(
       toolShortcutBtn.childNodes.some((n) => n.tagName === "KBD" && n.dataset.kbdKey === "1"),
       "In-game shortcut button inside #tool-switch-bar must still render 3D keycap for (1)"
+    );
+    assert.ok(
+      flipShortcutBtn.childNodes.some((n) => n.tagName === "KBD" && n.dataset.kbdKey === "r"),
+      "Shortcut button with (R) must render 3D keycap for R"
     );
   } finally {
     globalThis.document = prevDoc;

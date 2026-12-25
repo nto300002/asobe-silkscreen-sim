@@ -8,8 +8,68 @@
  */
 import * as THREE from "three";
 
-// Coordinates are strictly clear of the Flash Dryer travel corridor (x: 3.18..5.45, z: 2.4)
-// and the workbench (z: -2.05..-0.65) so no avatar ever clips into equipment.
+// Exact 2D floor footprints (minX, maxX, minZ, maxZ) of all studio equipment so
+// roaming & working staff avatars never clip through platens, tables, or dryers.
+export const STUDIO_OBSTACLES = [
+  { id: "workbench", minX: -6.95, maxX: 2.55, minZ: -2.55, maxZ: -0.25 },
+  { id: "drying_rack", minX: 3.60, maxX: 5.65, minZ: -2.75, maxZ: -1.35 },
+  { id: "press_lr_platens", minX: 0.65, maxX: 4.15, minZ: 0.55, maxZ: 1.95 },
+  { id: "press_front_platen", minX: 1.75, maxX: 3.05, minZ: 1.25, maxZ: 3.25 },
+  { id: "press_back_platen", minX: 1.75, maxX: 3.05, minZ: -0.55, maxZ: 1.25 },
+  { id: "ink_side_table", minX: 0.70, maxX: 1.58, minZ: 1.82, maxZ: 2.58 },
+  { id: "flash_dryer", minX: 4.65, maxX: 6.10, minZ: 1.80, maxZ: 3.05 },
+  { id: "conveyor_dryer", minX: 5.80, maxX: 7.45, minZ: -1.45, maxZ: 1.95 },
+  { id: "heat_press", minX: 4.80, maxX: 6.45, minZ: 4.50, maxZ: 5.95 },
+  { id: "showcase_base", minX: -2.85, maxX: -0.15, minZ: 3.85, maxZ: 6.55 },
+];
+
+export const STAFF_BODY_RADIUS = 0.40;
+
+/**
+ * Resolves circle-vs-AABB overlap against all studio furniture/equipment.
+ * Returns a collision-free { x, z, collided } position, pushing out along the shallowest axis.
+ */
+export function resolveStaffObstacleCollision(x, z, radius = STAFF_BODY_RADIUS, obstacles = STUDIO_OBSTACLES) {
+  let rx = x;
+  let rz = z;
+  let collided = false;
+  for (let pass = 0; pass < 3; pass++) {
+    let movedThisPass = false;
+    for (const obs of obstacles) {
+      const closestX = Math.max(obs.minX, Math.min(rx, obs.maxX));
+      const closestZ = Math.max(obs.minZ, Math.min(rz, obs.maxZ));
+      const dx = rx - closestX;
+      const dz = rz - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        collided = true;
+        movedThisPass = true;
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist + 0.002;
+          rx += (dx / dist) * push;
+          rz += (dz / dist) * push;
+        } else {
+          // Point is strictly inside AABB: push out along nearest edge
+          const penLeft = rx - obs.minX;
+          const penRight = obs.maxX - rx;
+          const penTop = rz - obs.minZ;
+          const penBottom = obs.maxZ - rz;
+          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+          if (minPen === penLeft) rx = obs.minX - radius - 0.002;
+          else if (minPen === penRight) rx = obs.maxX + radius + 0.002;
+          else if (minPen === penTop) rz = obs.minZ - radius - 0.002;
+          else rz = obs.maxZ + radius + 0.002;
+        }
+      }
+    }
+    if (!movedThisPass) break;
+  }
+  return { x: rx, z: rz, collided };
+}
+
+// Every waypoint & connecting segment is strictly clear of all STUDIO_OBSTACLES
+// (Workbench, Drying Rack, Rotary Press 4 Platens, Ink Table, Flash Dryer, Conveyor Dryer, Heat Press).
 const STAFF_STATION_CONFIGS = [
   {
     id: "pack_staff",
@@ -18,14 +78,14 @@ const STAFF_STATION_CONFIGS = [
     capColor: 0x355c9c,   // Structured work-blue cap
     shirtColor: 0x2d3542, // Charcoal-navy work shirt
     pantsColor: 0x4b515a, // Dark slate-gray chinos
-    pos: [4.55, 0, -0.55],
+    pos: [4.85, 0, -0.75],
     rotY: Math.PI,
     phaseOffset: 0.0,
     roamPoints: [
-      [4.55, -0.55],
-      [4.15, 0.72],
-      [3.92, 3.62],
-      [4.75, 3.25],
+      [4.85, -0.75],
+      [5.05, 0.20],
+      [4.92, 1.18],
+      [4.68, 0.25],
     ],
   },
   {
@@ -35,15 +95,15 @@ const STAFF_STATION_CONFIGS = [
     capColor: 0x1d5f72,   // Deep teal work cap
     shirtColor: 0x262e3a,
     pantsColor: 0x454b54,
-    pos: [-0.95, 0, -0.15],
+    pos: [-1.15, 0, 0.45],
     rotY: Math.PI,
     phaseOffset: 2.1,
     roamPoints: [
-      [-0.95, -0.15],
-      [-0.55, 1.25],
-      [0.42, 1.82],
-      [-0.45, 3.35],
-      [-1.35, 2.05],
+      [-1.15, 0.45],
+      [-3.05, 0.55],
+      [-2.75, 2.25],
+      [-0.35, 2.40],
+      [-0.25, 0.55],
     ],
   },
   {
@@ -53,14 +113,19 @@ const STAFF_STATION_CONFIGS = [
     capColor: 0xb45309,   // Workshop ochre cap
     shirtColor: 0x2a2f38,
     pantsColor: 0x474c54,
-    pos: [0.45, 0, 1.95],
-    rotY: Math.PI * 0.42,
+    pos: [0.35, 0, 3.75],
+    rotY: Math.PI * 0.85,
     phaseOffset: 4.2,
     roamPoints: [
-      [0.45, 1.95],
-      [1.15, 3.72],
-      [2.45, 3.82],
-      [0.85, 0.45],
+      [0.35, 3.75],
+      [1.55, 3.92],
+      [3.35, 3.92],
+      [4.15, 3.72],
+      [2.35, 3.98],
+      [0.35, 3.75],
+      [0.18, 3.15],
+      [0.18, 1.55],
+      [0.18, 3.15],
     ],
   },
 ];
@@ -688,10 +753,24 @@ function setStandingPosture(av, handsBehindBack = false) {
   }
 }
 
-export function updateStudioStaffAnimation(staffRig, elapsedSec) {
+function pointToSegmentDist2D(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / lenSq));
+  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+}
+
+export function updateStudioStaffAnimation(staffRig, elapsedSec, viewCtx = null) {
   if (!staffRig || !staffRig.avatars) return;
   const dt = staffRig.lastElapsedSec == null ? 0.016 : Math.min(0.1, Math.max(0, elapsedSec - staffRig.lastElapsedSec));
   staffRig.lastElapsedSec = elapsedSec;
+
+  const station = viewCtx?.station || "overview";
+  const isPlayerWorkStation = station !== "overview";
+  const camPos = viewCtx?.camPos || null;
+  const camTarget = viewCtx?.camTarget || null;
 
   let idx = 0;
   for (const av of Object.values(staffRig.avatars)) {
@@ -720,15 +799,41 @@ export function updateStudioStaffAnimation(staffRig, elapsedSec) {
           isWalking = true;
           const moveSpeed = 0.62;
           const step = Math.min(dist, moveSpeed * dt);
-          av.root.position.x += (dx / dist) * step;
-          av.root.position.z += (dz / dist) * step;
-          const desiredYaw = Math.atan2(dx, dz);
+          const nextX = av.root.position.x + (dx / dist) * step;
+          const nextZ = av.root.position.z + (dz / dist) * step;
+          const safe = resolveStaffObstacleCollision(nextX, nextZ, STAFF_BODY_RADIUS);
+          const moveDx = safe.x - av.root.position.x;
+          const moveDz = safe.z - av.root.position.z;
+          av.root.position.x = safe.x;
+          av.root.position.z = safe.z;
+          const headingX = Math.hypot(moveDx, moveDz) > 1e-4 ? moveDx : dx;
+          const headingZ = Math.hypot(moveDx, moveDz) > 1e-4 ? moveDz : dz;
+          const desiredYaw = Math.atan2(headingX, headingZ);
           let diff = desiredYaw - av.root.rotation.y;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
           av.root.rotation.y += diff * Math.min(1, dt * 5.0);
           av.roamWalkPhase += dt * 5.2;
         }
+      }
+    }
+
+    // Soft staff-to-staff separation so roaming avatars never walk through one another
+    for (const other of Object.values(staffRig.avatars)) {
+      if (other === av || !other.active || other.spectating || other.isBusy) continue;
+      const sdx = av.root.position.x - other.root.position.x;
+      const sdz = av.root.position.z - other.root.position.z;
+      const sdist = Math.hypot(sdx, sdz);
+      const minSep = 0.78;
+      if (sdist > 1e-4 && sdist < minSep) {
+        const push = (minSep - sdist) * 0.5;
+        const pushed = resolveStaffObstacleCollision(
+          av.root.position.x + (sdx / sdist) * push,
+          av.root.position.z + (sdz / sdist) * push,
+          STAFF_BODY_RADIUS
+        );
+        av.root.position.x = pushed.x;
+        av.root.position.z = pushed.z;
       }
     }
 
@@ -746,7 +851,33 @@ export function updateStudioStaffAnimation(staffRig, elapsedSec) {
       setStandingPosture(av, useHandsBehindBack);
     }
 
-    setAvatarOpacity(av, 1.0, 1.0);
+    // During active player crafting stations, keep roaming staff out of the player's camera view
+    // (completely hidden when inside/near the sightline or workspace, smoothly faded at the fringe).
+    if (isPlayerWorkStation && camPos && camTarget) {
+      const px = av.root.position.x;
+      const pz = av.root.position.z;
+      const distTarget = Math.hypot(px - camTarget.x, pz - camTarget.z);
+      const distRay = pointToSegmentDist2D(px, pz, camPos.x, camPos.z, camTarget.x, camTarget.z);
+      const minClearance = Math.min(distTarget, distRay * 1.35);
+      if (minClearance < 3.8) {
+        av.root.visible = false;
+        setAvatarOpacity(av, 0.0, 0.0);
+        if (av.nameTag?.sprite) av.nameTag.sprite.visible = false;
+      } else if (minClearance < 5.0) {
+        const fade = Math.max(0, Math.min(1, (minClearance - 3.8) / 1.2)) * 0.45;
+        av.root.visible = fade > 0.04;
+        setAvatarOpacity(av, fade, fade);
+        if (av.nameTag?.sprite) av.nameTag.sprite.visible = false;
+      } else {
+        av.root.visible = true;
+        setAvatarOpacity(av, 0.55, 0.55);
+        if (av.nameTag?.sprite) av.nameTag.sprite.visible = false;
+      }
+    } else {
+      av.root.visible = true;
+      setAvatarOpacity(av, 1.0, 1.0);
+      if (av.nameTag?.sprite) av.nameTag.sprite.visible = true;
+    }
     if (av.spatulaGroup) av.spatulaGroup.visible = false;
   }
 }
@@ -822,18 +953,20 @@ export function applyStaffSpectatePose(staffRig, jobState, toolTargets = null) {
     // 3 sub-steps: 0..0.45 stir ink in jar -> 0.45..0.72 scoop & carry -> 0.72..1.0 deposit onto screen
     if (p < 0.45) {
       // Stand just left-front of the ink jar (world x=1.14, z=2.20) so anatomical right arm grips spatula cleanly!
-      av.root.position.set(0.95, 0, 2.74);
-      av.root.rotation.y = Math.PI * 0.92;
+      av.root.position.set(0.88, 0, 2.98);
+      av.root.rotation.y = Math.PI * 0.90;
       av.upper.rotation.x = 0.16;
       resetArmPose(av.rightArmRig, -0.22, -0.1);
     } else if (p < 0.72) {
       const cp = (p - 0.45) / 0.27;
-      av.root.position.set(0.95 + (2.2 - 0.95) * cp, 0, 2.74 + (3.58 - 2.74) * cp);
-      av.root.rotation.y = Math.PI * (0.92 + 0.08 * cp);
+      // Arc outward in +Z so the staff steps cleanly around the front-left corner of the platen (never grazing!)
+      const arcOutZ = Math.sin(cp * Math.PI) * 0.36;
+      av.root.position.set(0.88 + (2.2 - 0.88) * cp, 0, 2.98 + (3.64 - 2.98) * cp + arcOutZ);
+      av.root.rotation.y = Math.PI * (0.90 + 0.10 * cp);
       av.upper.rotation.x = 0.14;
       resetArmPose(av.rightArmRig, -0.22, -0.08);
     } else {
-      av.root.position.set(2.2, 0, 3.58);
+      av.root.position.set(2.2, 0, 3.64);
       av.root.rotation.y = Math.PI;
       av.upper.rotation.x = 0.22;
       resetArmPose(av.rightArmRig, -0.24, -0.08);

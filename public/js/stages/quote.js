@@ -6,6 +6,31 @@ import { ART_SIZE } from "../artwork.js";
 import { evaluateQuote, computeQuoteAssessmentProfile } from "../orders.js";
 import { uiIcon } from "../components/icons.js";
 
+function resolveEffectiveQuoteOrder(rawOrder, lotSize, isDtf) {
+  const baseQty = Math.max(1, Number(rawOrder.quantity) || 1);
+  const effectiveQty = Number(lotSize) >= 10 ? Number(lotSize) : baseQty;
+  const qtyScale = effectiveQty / baseQty;
+  const defaultPlate = isDtf ? 0 : 8000;
+  if (qtyScale === 1) {
+    return { order: rawOrder, defaultPlate };
+  }
+  const baseIdeal = Number(rawOrder.idealQuote) || 0;
+  const baseBudget = Number(rawOrder.budget ?? rawOrder.maxBudget ?? baseIdeal) || 0;
+  const baseMatCost = Number(rawOrder.materialCost) || 0;
+  const scaledBudget = Math.round(defaultPlate + ((baseBudget - defaultPlate) / baseQty) * effectiveQty);
+  return {
+    defaultPlate,
+    order: {
+      ...rawOrder,
+      quantity: effectiveQty,
+      idealQuote: Math.round(defaultPlate + ((baseIdeal - defaultPlate) / baseQty) * effectiveQty),
+      budget: scaledBudget,
+      maxBudget: scaledBudget,
+      materialCost: Math.round(baseMatCost * qtyScale),
+    },
+  };
+}
+
 export function renderQuoteStage({
   game,
   studio,
@@ -30,10 +55,9 @@ export function renderQuoteStage({
 }) {
   studio.setStation("desk");
   setHint("3Dデスク上のPC画面をクリックして、顧客からのメール確認＆見積もり作成を行おう！");
-  const o = game.order;
-  const isDtf = o.printMethod === "dtf";
+  const isDtf = game.order.printMethod === "dtf";
+  const { order: o, defaultPlate } = resolveEffectiveQuoteOrder(game.order, game.lotSize, isDtf);
   const budgetVal = Number(o.budget ?? o.maxBudget ?? o.idealQuote) || 0;
-  const defaultPlate = isDtf ? 0 : 8000;
   const defaultUnit = Math.round((o.idealQuote - defaultPlate) / o.quantity / 50) * 50;
 
   const quotePresets = [

@@ -108,16 +108,17 @@ export function createDressedTeeGroup(THREE, garmentColor) {
   const innerNeckMat = new THREE.MeshStandardMaterial({
     color: innerNeckColor,
     roughness: 0.95,
+    side: THREE.DoubleSide,
   });
 
-  // 1) COLLAR / SHOULDER SIDE (+Z, held by operator's hands!)
+  // 1) COLLAR / SHOULDER SIDE (+Z, front side toward operator!)
   const shoulderFront = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.018, 0.18), baseMat);
   shoulderFront.position.set(0, 0.008, 0.75);
   group.add(shoulderFront);
 
-  // Inner back-neck panel inside the crew-neck opening (+Z)
+  // Inner back-neck panel inside the crew-neck opening (+Z, facing +Y upward!)
   const innerNeck = new THREE.Mesh(new THREE.CircleGeometry(0.22, 24, 0, Math.PI), innerNeckMat);
-  innerNeck.rotation.x = Math.PI / 2;
+  innerNeck.rotation.x = -Math.PI / 2;
   innerNeck.position.set(0, 0.0175, 0.82);
   group.add(innerNeck);
 

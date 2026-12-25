@@ -66,7 +66,52 @@ export function createCollectionController({
   const impInkOilBtn = document.getElementById("imp-ink-oil");
   const impInkWaterBtn = document.getElementById("imp-ink-water");
   const impInkColors = document.getElementById("imp-ink-colors");
+  const impInkPicker = document.getElementById("imp-ink-picker");
+  const impInkHexInput = document.getElementById("imp-ink-hex-input");
+  const impInkNameInput = document.getElementById("imp-ink-name-input");
+  const btnImpSaveColor = document.getElementById("btn-imp-save-color");
+  const impSavedColorsWrap = document.getElementById("imp-saved-colors-wrap");
+  const impSavedColors = document.getElementById("imp-saved-colors");
   const btnStartCustomCraft = document.getElementById("btn-start-custom-craft");
+
+  const CUSTOM_INK_STORAGE_KEY = "silkscreen_custom_ink_colors_v1";
+
+  function normalizeHex(raw) {
+    const s = String(raw || "").trim();
+    const withHash = s.startsWith("#") ? s : `#${s}`;
+    return /^#[0-9a-fA-F]{6}$/.test(withHash) ? withHash.toLowerCase() : null;
+  }
+
+  function loadSavedCustomColors() {
+    try {
+      const raw = localStorage.getItem(CUSTOM_INK_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map((c) => {
+          const hex = normalizeHex(c?.hex);
+          if (!hex) return null;
+          return {
+            id: String(c?.id || `c_${hex.slice(1)}`),
+            name: String(c?.name || hex.toUpperCase()).slice(0, 14),
+            hex,
+          };
+        })
+        .filter(Boolean)
+        .slice(0, 16);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCustomColors(list) {
+    try {
+      localStorage.setItem(CUSTOM_INK_STORAGE_KEY, JSON.stringify(list.slice(0, 16)));
+    } catch {
+      // ignore quota errors
+    }
+  }
 
   const colStageWrap = document.getElementById("col-stage-wrap");
   const col3dCanvas = document.getElementById("col-3d-canvas");
@@ -86,7 +131,19 @@ export function createCollectionController({
     bodyColor: "#f3ece0",
     inkType: "oil",
     inkId: INK_PALETTE[0].id,
+    inkHex: INK_PALETTE[0].hex,
+    inkName: INK_PALETTE[0].name,
   };
+
+  function syncInkPickerInputs() {
+    const hex = normalizeHex(impState.inkHex) || INK_PALETTE[0].hex;
+    if (impInkPicker && impInkPicker.value.toLowerCase() !== hex) {
+      impInkPicker.value = hex;
+    }
+    if (impInkHexInput && document.activeElement !== impInkHexInput) {
+      impInkHexInput.value = hex.toUpperCase();
+    }
+  }
 
   function saveCollection(list) {
     try {
@@ -361,14 +418,14 @@ export function createCollectionController({
     }
 
     const stencil = buildBinarizedStencilFromImage(impState.img, impState.threshold, impState.invert);
-    const inkObj = INK_PALETTE.find((x) => x.id === impState.inkId) || INK_PALETTE[0];
+    const activeHex = normalizeHex(impState.inkHex) || (INK_PALETTE.find((x) => x.id === impState.inkId) || INK_PALETTE[0]).hex;
     const tinted = document.createElement("canvas");
     tinted.width = ART_SIZE;
     tinted.height = ART_SIZE;
     const tctx = tinted.getContext("2d");
     tctx.drawImage(stencil, 0, 0);
     tctx.globalCompositeOperation = "source-in";
-    tctx.fillStyle = inkObj.hex;
+    tctx.fillStyle = activeHex;
     tctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
 
     ctx.drawImage(tinted, 0, 0, W, H);
@@ -397,12 +454,59 @@ export function createCollectionController({
       ).join("");
       impInkColors.querySelectorAll(".swatch").forEach((b) => {
         b.addEventListener("click", () => {
-          impState.inkId = b.dataset.inkId;
+          const picked = INK_PALETTE.find((x) => x.id === b.dataset.inkId) || INK_PALETTE[0];
+          impState.inkId = picked.id;
+          impState.inkHex = picked.hex;
+          impState.inkName = picked.name;
+          syncInkPickerInputs();
           renderImportSwatches();
           renderImportPreview();
         });
       });
     }
+    const savedList = loadSavedCustomColors();
+    if (impSavedColorsWrap && impSavedColors) {
+      impSavedColorsWrap.classList.toggle("hidden", savedList.length === 0);
+      impSavedColors.innerHTML = savedList
+        .map((c) => {
+          const isSel = impState.inkId === "custom" && normalizeHex(impState.inkHex) === c.hex;
+          const safeName = escapeHtml ? escapeHtml(c.name) : c.name;
+          return `
+            <span class="imp-saved-swatch-wrap">
+              <button
+                type="button"
+                class="swatch ${isSel ? "active" : ""}"
+                data-saved-hex="${c.hex}"
+                data-saved-name="${safeName}"
+                title="${safeName} (${c.hex.toUpperCase()})"
+                style="background:${c.hex};"
+              ></button>
+              <button type="button" class="imp-saved-del" data-del-hex="${c.hex}" title="この色を削除" aria-label="${safeName}を削除">×</button>
+            </span>
+          `;
+        })
+        .join("");
+      impSavedColors.querySelectorAll("[data-saved-hex]").forEach((b) => {
+        b.addEventListener("click", () => {
+          impState.inkId = "custom";
+          impState.inkHex = b.dataset.savedHex;
+          impState.inkName = b.dataset.savedName || b.dataset.savedHex.toUpperCase();
+          syncInkPickerInputs();
+          renderImportSwatches();
+          renderImportPreview();
+        });
+      });
+      impSavedColors.querySelectorAll("[data-del-hex]").forEach((b) => {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const targetHex = b.dataset.delHex;
+          const next = loadSavedCustomColors().filter((x) => x.hex !== targetHex);
+          saveCustomColors(next);
+          renderImportSwatches();
+        });
+      });
+    }
+    syncInkPickerInputs();
   }
 
   function openImportModal() {
@@ -482,13 +586,54 @@ export function createCollectionController({
     if (impInkOilBtn) impInkOilBtn.className = "btn btn-ghost btn-sm";
   });
 
+  impInkPicker?.addEventListener("input", () => {
+    const hex = normalizeHex(impInkPicker.value);
+    if (!hex) return;
+    impState.inkId = "custom";
+    impState.inkHex = hex;
+    impState.inkName = (impInkNameInput?.value || "").trim() || `オリジナル (${hex.toUpperCase()})`;
+    if (impInkHexInput) impInkHexInput.value = hex.toUpperCase();
+    renderImportSwatches();
+    renderImportPreview();
+  });
+
+  impInkHexInput?.addEventListener("input", () => {
+    const hex = normalizeHex(impInkHexInput.value);
+    if (!hex) return;
+    impState.inkId = "custom";
+    impState.inkHex = hex;
+    impState.inkName = (impInkNameInput?.value || "").trim() || `オリジナル (${hex.toUpperCase()})`;
+    if (impInkPicker) impInkPicker.value = hex;
+    renderImportSwatches();
+    renderImportPreview();
+  });
+
+  btnImpSaveColor?.addEventListener("click", () => {
+    const hex = normalizeHex(impState.inkHex || impInkPicker?.value);
+    if (!hex) return;
+    const rawName = (impInkNameInput?.value || "").trim();
+    const label = rawName || `カスタム ${hex.toUpperCase()}`;
+    const list = loadSavedCustomColors().filter((x) => x.hex !== hex);
+    list.unshift({ id: `c_${hex.slice(1)}`, name: label.slice(0, 14), hex });
+    saveCustomColors(list);
+    impState.inkId = "custom";
+    impState.inkHex = hex;
+    impState.inkName = label.slice(0, 14);
+    if (impInkNameInput) impInkNameInput.value = "";
+    renderImportSwatches();
+    renderImportPreview();
+  });
+
   btnStartCustomCraft?.addEventListener("click", () => {
     if (!impState.img) return;
     const stencilCanvas = buildBinarizedStencilFromImage(impState.img, impState.threshold, impState.invert);
     setCustomDesignCanvas(stencilCanvas);
 
     const bodySpec = IMPORT_BODY_SPECS[impState.bodyType] || IMPORT_BODY_SPECS.tshirt;
-    const inkObj = INK_PALETTE.find((x) => x.id === impState.inkId) || INK_PALETTE[0];
+    const presetInk = INK_PALETTE.find((x) => x.id === impState.inkId);
+    const chosenHex = normalizeHex(impState.inkHex) || presetInk?.hex || INK_PALETTE[0].hex;
+    const chosenName = impState.inkName || presetInk?.name || `オリジナル (${chosenHex.toUpperCase()})`;
+    const chosenInkId = presetInk ? presetInk.id : "custom";
     const recommendedDryer = getRecommendedDryerId({
       inkType: impState.inkType,
       thickness: bodySpec.thickness,
@@ -511,11 +656,11 @@ export function createCollectionController({
       inkTypeLabel: impState.inkType === "oil" ? "油性インク" : "水性インク",
       recommendedDryer,
       garmentColor: impState.bodyColor,
-      inkId: inkObj.id,
-      inkColor: inkObj.hex,
-      inkName: inkObj.name,
+      inkId: chosenInkId,
+      inkColor: chosenHex,
+      inkName: chosenName,
       requiredCoatPasses:
-        (impState.bodyColor === "#1f2937" || impState.bodyColor === "#14161a") && inkObj.id === "white" ? 2 : 1,
+        (impState.bodyColor === "#1f2937" || impState.bodyColor === "#14161a") && chosenInkId === "white" ? 2 : 1,
       quantity: 20,
       interactiveBatch: 2,
       budget: 36000,

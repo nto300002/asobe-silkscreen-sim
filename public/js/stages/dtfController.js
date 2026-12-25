@@ -2849,7 +2849,7 @@ export function createDtfTestController({
       if (!state.ripEval) {
         state.mirrorOn = Boolean(state.initiallyFlipped);
         state.flipYOn = Boolean(state.initiallyFlippedY);
-        state.symmetricChecked = Boolean(order.isSymmetric);
+        state.symmetricChecked = Boolean(order.isSymmetric || state.detectedSymmetry?.isSymmetric);
         state.whiteUnderbase = order.dtfSpec.recommendedWhite;
         state.chokeOn = true;
       }
